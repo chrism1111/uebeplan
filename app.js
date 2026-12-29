@@ -175,7 +175,8 @@ function vSichern(){return `<div class="kopf"><h1>Sichern</h1><div>${S.gesichert
   <div class="z"><button class="v" data-a="raus">Sicherung erstellen</button><button data-a="kopie">Als Text kopieren</button></div><p class="g" id="sm" role="status" style="margin-top:10px"></p>
   <h2>Zurückholen</h2><p class="g">Ersetzt alles, was gerade in der App steht.</p><div class="z"><label class="k" for="dat">Datei wählen</label><input id="dat" type="file" accept=".json,application/json,text/plain" class="un"></div>
   <div class="feld" style="margin-top:14px"><label for="txt">Oder Text einfügen</label><textarea id="txt"></textarea><button style="margin-top:8px" data-a="rein">Text übernehmen</button></div>
-  <h2>Einstellung</h2><button class="l" data-a="ton" aria-pressed="${S.ton}">Ton, wenn die Zeit um ist</button>`;}
+  <h2>Einstellung</h2><button class="l" data-a="ton" aria-pressed="${S.ton}">Ton, wenn die Zeit um ist</button>
+  <h2>Von vorn anfangen</h2><p class="g">Löscht alle Einträge und beginnt wieder bei Tag 1. Die eingelesenen Noten bleiben.</p><button class="l" data-a="null">Alles zurücksetzen</button>`;}
 // ---------- Sichern ----------
 const inhalt=()=>JSON.stringify({...S,lauf:undefined,exportiert:heute()},null,1);
 const sm=t=>{const e=$('#sm');if(e)e.textContent=t;};
@@ -212,6 +213,7 @@ const A={
   ansatz:d=>{const g=L(offen.n);g.ansatz=g.ansatz===+d.x?null:+d.x;sp();mal();},
   zu:()=>{const g=L(offen.n),neu=!g.fertig;g.fertig??=heute();g.pos=null;sp();zeig(neu?'heute':'verlauf');},
   wieder:()=>{const n=offen.n;delete L(n).fertig;vorziehen(n);},
+  null:()=>{const z=Object.values(S.log).filter(g=>g.fertig).length;frage('Alles zurücksetzen?',`${z===1?'1 abgeschlossener Tag':z+' abgeschlossene Tage'} und alle übrigen Einträge werden gelöscht. Das geht nur mit einer Sicherung rückgängig. Die Noten bleiben.`,'Zurücksetzen',()=>{stopp();halt=null;const t=S.ton;S=NEU();S.ton=t;sp();zeig('heute');});},
   raus, kopie, rein:()=>rein($('#txt').value), ton:()=>{S.ton=!S.ton;sp();mal();}
 };
 function vorziehen(n){const j=naechster();if(j!==n){S.folge=S.folge.filter(x=>x!==n);S.folge.splice(S.folge.indexOf(j),0,n);}sp();zeig('heute');}
