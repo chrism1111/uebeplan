@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<title>Reinhardt Übeplan</title>
+<meta name="claude:search" content="Übe-App für einen Trompeten-Übeplan. Zeigt den nächsten Übetag, führt mit Timer durch die Übungen, zeigt eingelesene Noten-PDFs, hat Metronom und Pausenuhr, merkt sich die Stelle und speichert Höhe, Ansatz, Tempo und Notizen. Schwarz auf Weiß, schlicht. Auch: Übetagebuch, practice log, practice tracker.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Übeplan">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
+<style>
+@font-face{font-family:Fira;src:url(fonts/Regular.woff2);font-weight:400}
+@font-face{font-family:Fira;src:url(fonts/Medium.woff2);font-weight:500}
+@font-face{font-family:Fira;src:url(fonts/SemiBold.woff2);font-weight:600}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111);--ink:light-dark(#000,#f4f4f4);--gr:light-dark(#5c5c5c,#adadad);--li:light-dark(#cfcfcf,#444);--fl:light-dark(#f1f1f1,#222)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 Fira,system-ui,sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
+main{max-width:820px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top,0px)) max(20px,env(safe-area-inset-right,0px)) 110px max(20px,env(safe-area-inset-left,0px))}
+nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--li);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{border:0;flex:0 1 180px;min-height:56px;color:var(--gr);border-radius:0}
+nav button[aria-current=true]{color:var(--ink);font-weight:600;box-shadow:inset 0 3px var(--ink)}
+h1{font-size:46px;line-height:1.05;font-weight:600;margin:0}
+h2{font-size:21px;line-height:1.2;font-weight:600;margin:32px 0 8px}
+p{margin:0 0 10px}small,.g{color:var(--gr);font-size:15px}
+button,a.k,label.k{font:inherit;color:inherit;background:none;border:1.5px solid var(--ink);border-radius:4px;min-height:46px;padding:8px 18px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;touch-action:manipulation}
+button.v{background:var(--ink);color:var(--bg);font-weight:600}
+button.l{border-color:var(--li)}
+button[aria-pressed=true],button[aria-checked=true]{background:var(--ink);color:var(--bg)}
+button:disabled{opacity:.35;cursor:default}
+:focus-visible{outline:3px solid var(--gr);outline-offset:2px}
+input,textarea,select{font:inherit;font-size:17px;color:inherit;background:var(--bg);border:1.5px solid var(--gr);border-radius:4px;padding:9px 11px;min-height:46px;width:100%}
+textarea{min-height:84px;resize:vertical}
+.z{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.z>.w{flex:1}
+.kopf{display:flex;justify-content:space-between;align-items:end;gap:12px;border-bottom:2.5px solid var(--ink);padding-bottom:10px;margin-bottom:16px}
+.kopf div{text-align:right}
+.leiste{display:flex;gap:2px;height:16px;margin:16px 0 6px}.leiste i{background:var(--li);border-radius:1px}.leiste i.f{background:var(--ink)}.leiste i.a{outline:2px solid var(--ink);outline-offset:-2px;background:var(--bg)}
+ul{list-style:none;margin:0;padding:0}
+li.u{display:flex;align-items:center;border-top:1px solid var(--li)}li.u:last-child{border-bottom:1px solid var(--li)}
+li.u button{border:0;border-radius:0;min-height:54px;padding:6px 0}
+li.u .h{flex:0 0 48px;justify-content:flex-start}
+li.u .h span{width:24px;height:24px;border:1.5px solid var(--ink);display:grid;place-items:center;font-size:17px;line-height:1}
+li.u .h[aria-checked=true]{background:none}li.u .h[aria-checked=true] span{background:var(--ink);color:var(--bg)}
+li.u .n{flex:1;justify-content:space-between;gap:12px;text-align:left}li.u.f .n b{color:var(--gr)}li.u b{font-weight:500}li.u.j .n b{font-weight:600}
+li.u .n small{display:block}
+.um{height:6px;background:var(--li)}.um i{display:block;height:100%;background:var(--ink)}
+.feld{border-top:1px solid var(--li);padding:14px 0}.feld>span,.feld>label{display:block;font-weight:500;margin-bottom:7px}
+.hin{border:1.5px solid var(--ink);border-radius:4px;padding:14px 16px;margin:16px 0}
+.stufen button{width:52px;padding:0}
+dialog{border:1.5px solid var(--ink);border-radius:6px;background:var(--bg);color:inherit;max-width:520px;width:calc(100% - 32px);padding:22px}dialog::backdrop{background:#0009}
+dialog h2{margin-top:0}svg{display:block;width:100%}svg text{font:14px Fira,sans-serif;fill:var(--gr)}
+.wo{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin:8px 0}.wo strong{display:block;font-size:32px;line-height:1.1;font-weight:600}
+@media(max-width:480px){h1{font-size:38px}nav button{padding:8px 6px}}
+.un{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}.un:focus-visible{opacity:1}
+main.ueben,main.lesen{max-width:none;padding-top:0;padding-bottom:40px;padding-inline:max(8px,env(safe-area-inset-left,0px))}
+#ub{position:sticky;top:0;z-index:2;background:var(--bg);padding-top:calc(8px + env(safe-area-inset-top,0px));margin-inline:-8px}#ub>.z{padding:0 10px 8px;gap:8px;flex-wrap:nowrap}#ub button{padding:8px 13px;flex:none}#ss{min-width:104px}
+#ub.ruht{background:var(--fl)}
+.ti b,.ti small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.25}.ti b{font-weight:600}.ti small b{display:inline}
+.uz{text-align:right;flex:none;width:158px}.uz b{display:block;font-size:30px;line-height:1;font-weight:600;font-variant-numeric:tabular-nums}.uz small{font-size:14px;font-variant-numeric:tabular-nums}
+.zu{margin:6px 2px;font-weight:500}.bf{text-align:center;min-height:60vh}#blatt{display:block;margin:4px auto 0;background:#fff;max-width:100%;touch-action:manipulation}#blatt.leer{height:60vh;background:none}
+:root[data-theme=dark] canvas#blatt{filter:invert(1)}@media(prefers-color-scheme:dark){:root:not([data-theme=light]) canvas#blatt{filter:invert(1)}}
+.bl{justify-content:center;padding:10px 0}.unten{max-width:780px;margin:10px auto 0;padding:0 12px}
+@media(max-width:900px){#ub>.z{flex-wrap:wrap}.ti{flex:1 1 40%!important}}
+</style></head><body>
+<main id="m"></main>
+<nav id="nav"><button data-s="heute">Heute</button><button data-s="plan">Plan</button><button data-s="noten">Noten</button><button data-s="verlauf">Verlauf</button><button data-s="sichern">Sichern</button></nav>
+<dialog id="dlg"></dialog>
+<script src="pdfjs/pdf.min.js"></script>
+<script src="daten.js"></script>
+<script src="app.js"></script>
+</body></html>
