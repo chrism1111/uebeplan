@@ -3,6 +3,7 @@
 <title>Reinhardt Übeplan</title>
 <meta name="claude:search" content="Übe-App für einen Trompeten-Übeplan. Zeigt den nächsten Übetag, führt mit Timer durch die Übungen, zeigt eingelesene Noten-PDFs, hat Metronom und Pausenuhr, merkt sich die Stelle und speichert Höhe, Ansatz, Tempo und Notizen. Schwarz auf Weiß, schlicht. Auch: Übetagebuch, practice log, practice tracker.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="only light"><meta name="theme-color" content="#ffffff">
 <meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Übeplan">
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
@@ -10,8 +11,7 @@
 @font-face{font-family:Fira;src:url(fonts/Regular.woff2);font-weight:400}
 @font-face{font-family:Fira;src:url(fonts/Medium.woff2);font-weight:500}
 @font-face{font-family:Fira;src:url(fonts/SemiBold.woff2);font-weight:600}
-:root{color-scheme:light dark;--bg:light-dark(#fff,#111);--ink:light-dark(#000,#f4f4f4);--gr:light-dark(#5c5c5c,#adadad);--li:light-dark(#cfcfcf,#444);--fl:light-dark(#f1f1f1,#222)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root{color-scheme:only light;--bg:#fff;--ink:#000;--gr:#5c5c5c;--li:#cfcfcf;--fl:#f1f1f1}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 Fira,system-ui,sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
@@ -57,7 +57,6 @@ main.ueben,main.lesen{max-width:none;padding-top:0;padding-bottom:40px;padding-i
 .ti b,.ti small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.25}.ti b{font-weight:600}.ti small b{display:inline}
 .uz{text-align:right;flex:none;width:158px}.uz b{display:block;font-size:30px;line-height:1;font-weight:600;font-variant-numeric:tabular-nums}.uz small{font-size:14px;font-variant-numeric:tabular-nums}
 .zu{margin:6px 2px;font-weight:500}.bf{text-align:center;min-height:60vh}#blatt{display:block;margin:4px auto 0;background:#fff;max-width:100%;touch-action:manipulation}#blatt.leer{height:60vh;background:none}
-:root[data-theme=dark] canvas#blatt{filter:invert(1)}@media(prefers-color-scheme:dark){:root:not([data-theme=light]) canvas#blatt{filter:invert(1)}}
 .bl{justify-content:center;padding:10px 0}.unten{max-width:780px;margin:10px auto 0;padding:0 12px}
 @media(max-width:900px){#ub>.z{flex-wrap:wrap}.ti{flex:1 1 40%!important}}
 </style></head><body>
