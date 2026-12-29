@@ -96,7 +96,7 @@ function vHeute(){
   (lt?`<div class="hin"><p>Nach einem schweren Konzert ist ein leichter Tag besser. Du kannst Tag ${lt} vorziehen, Tag ${n} kommt danach. Nimm als Startton G'.</p><button data-a="tausch" data-n="${n}" data-x="${lt}">Tag ${lt} vorziehen</button></div>`:'')+
   `<div class="z" role="group" aria-label="Länge"><button class="l" data-a="lang" data-k="0" aria-pressed="${!g.kurz}">${T(n).ges} min</button><button class="l" data-a="lang" data-k="1" aria-pressed="${!!g.kurz}">30 min</button><span class="g w">${angef?`Noch ${rest} von ${l.reduce((a,u)=>a+mi(n,u),0)} Minuten`:'Pausen sind eingerechnet'}</span></div>`+
   leiste(n,w?.id)+
-  `<div class="z" style="margin:14px 0 20px">${w?`<button class="v" data-a="ueben" data-id="${esc(w.id)}">${angef?'Weiter':'Anfangen'}: ${esc(w.t)}</button>`:`<button class="v" data-a="eintrag" data-n="${n}">Tag ${n} abschließen</button>`}<a class="k" href="${fs(n)}">Noten in forScore</a></div>`+
+  `<div class="z" style="margin:14px 0 20px">${w?`<button class="v" data-a="ueben" data-id="${esc(w.id)}">${angef?'Weiter':'Anfangen'}: ${esc(w.t)}</button>`:`<button class="v" data-a="eintrag" data-n="${n}">Tag ${n} abschließen</button>`}<a class="k" href="${fs(n)}">Noten in forScore</a>${S.log[n]?`<button class="l" data-a="neutag" data-n="${n}">Tag neu anfangen</button>`:''}</div>`+
   `<ul>${l.map(u=>zeile(n,u,w)).join('')}</ul>`+
   `<h2>Außerdem, ohne Trompete</h2><div class="z">${EXTRA.map(x=>`<button class="l" role="checkbox" data-a="extra" data-x="${x}" aria-checked="${g.extra.includes(x)}">${x}</button>`).join('')}</div>`+
   `<p class="g" style="margin-top:10px">Schwerpunkt heute: Punkt ${T(n).sp[0]}, ${esc(T(n).sp[1])}. ${da.has('taeglich')?'':'Anleitungen stehen im PDF „Täglich“.'}</p>`+
@@ -140,7 +140,7 @@ function vEintrag(){
   <div class="feld"><label for="hoch">Höchster lockerer Ton</label><select id="hoch"><option value="">nicht notiert</option>${HT.map(t=>`<option ${g.hoch===t?'selected':''}>${t}</option>`).join('')}</select><small>Notiert für Bb-Trompete. C''' ist das hohe C.</small></div>
   <div class="feld"><span>Ansatz heute (1 = müde, 5 = sehr gut)</span><div class="z stufen">${[1,2,3,4,5].map(x=>`<button class="l" data-a="ansatz" data-x="${x}" aria-pressed="${g.ansatz===x}">${x}</button>`).join('')}</div></div>
   <div class="feld"><label for="notiz">Notiz</label><textarea id="notiz">${esc(g.notiz)}</textarea></div>
-  <div class="z"><button class="v" data-a="zu">${g.fertig?'Fertig':`Tag ${n} abschließen`}</button><button class="l" data-a="s" data-s="${g.fertig?'verlauf':'heute'}">Zurück</button>${g.fertig?'<button class="l" data-a="wieder">Tag wieder öffnen</button>':''}</div>`;
+  <div class="z"><button class="v" data-a="zu">${g.fertig?'Fertig':`Tag ${n} abschließen`}</button><button class="l" data-a="s" data-s="${g.fertig?'verlauf':'heute'}">Zurück</button>${g.fertig?`<button class="l" data-a="wieder">Tag wieder öffnen</button><button class="l" data-a="neutag" data-n="${n}">Tag neu anfangen</button>`:''}</div>`;
 }
 function vPlan(){
   const j=naechster();
@@ -213,6 +213,7 @@ const A={
   ansatz:d=>{const g=L(offen.n);g.ansatz=g.ansatz===+d.x?null:+d.x;sp();mal();},
   zu:()=>{const g=L(offen.n),neu=!g.fertig;g.fertig??=heute();g.pos=null;sp();zeig(neu?'heute':'verlauf');},
   wieder:()=>{const n=offen.n;delete L(n).fertig;vorziehen(n);},
+  neutag:d=>{const n=+d.n;frage(`Tag ${n} neu anfangen?`,`Haken, Zeiten, Tempo und Notizen von Tag ${n} werden gelöscht. Alle anderen Tage bleiben.`,'Neu anfangen',()=>{stopp();halt=null;delete S.log[n];vorziehen(n);});},
   null:()=>{const z=Object.values(S.log).filter(g=>g.fertig).length;frage('Alles zurücksetzen?',`${z===1?'1 abgeschlossener Tag':z+' abgeschlossene Tage'} und alle übrigen Einträge werden gelöscht. Das geht nur mit einer Sicherung rückgängig. Die Noten bleiben.`,'Zurücksetzen',()=>{stopp();halt=null;const t=S.ton;S=NEU();S.ton=t;sp();zeig('heute');});},
   raus, kopie, rein:()=>rein($('#txt').value), ton:()=>{S.ton=!S.ton;sp();mal();}
 };
