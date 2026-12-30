@@ -252,7 +252,7 @@ function vUeben(){
    <div class="w ti"><b>${esc(u.t)}</b><small>${[u.tempo,bpm(u)].filter(Boolean).map(esc).join(' · ')}${g.kurz&&u.zus?` · <b>${esc(u.zus)}</b>`:''}</small></div>${istBallade(u)?`<button class="l" id="rk" data-a="rek">Aufnehmen</button>`:''}<span class="nr">${l.length>1?`<b>${i+1}</b> von ${l.length}`:''}</span></div>
    <div class="z">
    ${S.stimmAus?'':`<button id="sg" data-a="stimm" aria-label="Stimmgerät, ${S.hz} Hz"><b id="sgn"></b>${sgSkala()}<i class="n" id="sn" hidden></i><span id="sx"></span><small>${S.hz}</small></button>`}
-   <div class="uz"><b id="uhr" role="timer"></b><small id="ut"></small></div>
+   ${S.stimmAus?`<button class="l" data-a="stimmweg" aria-label="Stimmgerät einblenden">Stimmgerät</button>`:''}<div class="uz"><b id="uhr" role="timer"></b><small id="ut"></small></div>
    <button id="ss" class="v" data-a="ss"><span id="st"></span><small id="sk"></small></button><button id="ha" class="l" data-a="halt">Pause</button><button id="me" class="l" data-a="metro" aria-pressed="${metroSoll()}">Metronom</button><button class="l" data-a="fertig">Erledigt</button></div><div class="um"><i id="um"></i></div></div>
   ${z?`<p class="zu">Letztes Mal: ${z}</p>`:''}
   ${hat?notenfeld()+(u.e>u.s?`<div class="z bl"><button class="l" id="bz" data-a="bl" data-d="-1">Zurück blättern</button><span id="sz"></span><button class="l" id="bv" data-a="bl" data-d="1">Weiter blättern</button></div>`:''):`<div class="hin"><p>Die Noten für Tag ${q} sind noch nicht in der App. ${esc(u.buch)}, im Tages-PDF Seite ${u.s}.</p><div class="z"><button data-a="s" data-s="noten">Noten einlesen</button><a class="k" href="${fs(q,u.s)}">In forScore öffnen</a></div></div>`}
