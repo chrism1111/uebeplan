@@ -36,7 +36,12 @@ const bequem=st=>{let z=0;for(const x of fertige().filter(x=>x.g.startok!=null&&
 const ersatzFuer=n=>{const st=P(n).start,d=(n-3)/6;if(st==="g''"&&bequem("e''")<3) return bequem("c''")<3?6*(d%8)+3:51+6*((d-13)%5); return st==="e''"&&bequem("c''")<3?6*(d%8)+3:null;};
 const EXTRA=['Buzzing','Kiefer','Bleistift','35 Punkte'];
 const NW={'2':'Halbe','4':'Viertel','4.':'Punktierte Viertel','8':'Achtel'};
-const bpm=u=>u.bpm.map(b=>`${NW[b[0]]||b[0]} = ${b[1]}`).join(' · ');
+const eins=b=>`${NW[b[0]]||b[0]} = ${b[1]}`;
+// Durchgang: Uebungen mit u.teile haben je Teil ein eigenes Tempo, gespeichert unter id, id#2, id#3
+const teil=(n,u)=>u.teile?Math.min(G(n).teil?.[u.id]||0,u.teile.length-1):0;
+const tkey=(id,i)=>i?id+'#'+(i+1):id;
+const tk=()=>tkey(offen.id,teil(offen.n,T(offen.n).ue.find(u=>u.id===offen.id)));
+const bpm=u=>u.teile?'':u.bpm.map(b=>`${NW[b[0]]||b[0]} = ${b[1]}`).join(' · ');
 const TOENE=[]; for(const [o,z] of [[2,"''"],[3,"'''"],[4,"''''"]]) for(const k of ['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B']) TOENE.push(k+z);
 const HT=TOENE.slice(4,33); // E'' bis Ab''''
 const fs=(n,seite)=>`forscore://open?path=${encodeURIComponent(P(n).pdf+'.pdf')}${seite?'&page='+seite:''}`;
@@ -107,7 +112,7 @@ function profil(){
 const anteile=g=>{const z=[0,0,0];for(const x of Object.values(g.stimm||{}))x.forEach((v,i)=>z[i]+=v);const s=z[0]+z[1]+z[2];if(s<1)return null;const p=z.map(v=>v/s*100),o=p.map(Math.floor);[0,1,2].sort((a,b)=>(p[b]-o[b])-(p[a]-o[a])).slice(0,100-o[0]-o[1]-o[2]).forEach(i=>o[i]++);return {p:o,s};};
 const stimmBalken=g=>{const a=anteile(g);return a?`<div class="sb" role="img" aria-label="Grün ${a.p[0]}, gelb ${a.p[1]}, rot ${a.p[2]} Prozent">${['gruen','gelb','rot'].map((k,i)=>a.p[i]?`<i class="${k}" style="flex:${a.p[i]} 1 0"></i>`:'').join('')}</div><div class="sp"><span><b>${a.p[0]} %</b> grün</span><span><b>${a.p[1]} %</b> gelb</span><span><b>${a.p[2]} %</b> rot</span></div>`:'';};
 const hzWahl=()=>`<div class="z"><button class="l" data-a="hz" data-d="-1" aria-label="1 Hz tiefer" ${S.hz<=STIMM.von?'disabled':''}>−</button><b style="min-width:74px;text-align:center">${S.hz} Hz</b><button class="l" data-a="hz" data-d="1" aria-label="1 Hz höher" ${S.hz>=STIMM.bis?'disabled':''}>+</button><button class="l" data-a="stimmweg">${S.stimmAus?'Einblenden':'Ausblenden'}</button></div>`;
-const vorgabe=()=>{const u=offen&&T(offen.n)?.ue.find(x=>x.id===offen.id);return parseInt((u?.bpm[0]?.[1]||'60').replace(/^\D+/,''))||60;};
+const vorgabe=()=>{const u=offen&&T(offen.n)?.ue.find(x=>x.id===offen.id);return parseInt((u?.bpm[teil(offen.n,u)]?.[1]||'60').replace(/^\D+/,''))||60;};
 // ---------- Noten: PDFs liegen nur auf dem Geraet (IndexedDB) ----------
 const DB=new Promise((ok,nein)=>{try{const q=indexedDB.open('reinhardt-noten',1);q.onupgradeneeded=()=>q.result.createObjectStore('pdf');q.onsuccess=()=>ok(q.result);q.onerror=()=>nein(q.error);}catch(e){nein(e);}}); DB.catch(()=>{});
 const db=async(art,fn)=>{const d=await DB;return new Promise((ok,nein)=>{const t=d.transaction('pdf',art),q=fn(t.objectStore('pdf'));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>nein(t.error);});};
@@ -254,17 +259,17 @@ function vUeben(){
    <div class="z">
    ${S.stimmAus?'':`<button id="sg" data-a="stimm" aria-label="Stimmgerät, ${S.hz} Hz"><b id="sgn"></b>${sgSkala()}<i class="n" id="sn" hidden></i><span id="sx"></span><small>${S.hz}</small></button>`}
    ${S.stimmAus?`<button class="l" data-a="stimmweg" aria-label="Stimmgerät einblenden">Stimmgerät</button>`:''}<div class="uz"><b id="uhr" role="timer"></b><small id="ut"></small></div>
-   <button id="ss" class="v" data-a="ss"><span id="st"></span><small id="sk"></small></button><button id="ha" class="l" data-a="halt">Pause</button><button id="me" class="l" data-a="metro" aria-pressed="${metroSoll()}">Metronom</button><button class="l" data-a="fertig">Erledigt</button></div><div class="um"><i id="um"></i></div></div>
+   <button id="ss" class="v" data-a="ss"><span id="st"></span><small id="sk"></small></button><button id="ha" class="l" data-a="halt">Pause</button><button id="me" class="l" data-a="metro" aria-pressed="${metroSoll()}">Metronom</button><button class="l" data-a="fertig">Erledigt</button></div>${u.teile?`<div class="tl" role="group" aria-label="Durchgang">${u.teile.map((x,j)=>`<button class="l" data-a="teil" data-j="${j}" aria-pressed="${j===teil(n,u)}"><b>${j+1} ${esc(x)}</b><small>${esc(eins(u.bpm[j]))}</small></button>`).join('')}</div>`:''}<div class="um"><i id="um"></i></div></div>
   ${z?`<p class="zu">Letztes Mal: ${z}</p>`:''}
   ${hat?notenfeld()+(u.e>u.s?`<div class="z bl"><button class="l" id="bz" data-a="bl" data-d="-1">Zurück blättern</button><span id="sz"></span><button class="l" id="bv" data-a="bl" data-d="1">Weiter blättern</button></div>`:''):`<div class="hin"><p>Die Noten für Tag ${q} sind noch nicht in der App. ${esc(u.buch)}, im Tages-PDF Seite ${u.s}.</p><div class="z"><button data-a="s" data-s="noten">Noten einlesen</button><a class="k" href="${fs(q,u.s)}">In forScore öffnen</a></div></div>`}
-  <div class="unten"><div class="feld"><label for="tp">Dein Tempo heute, auch für das Metronom</label><div class="z"><button class="l" data-a="tm" data-d="-2" aria-label="2 langsamer">−2</button><input id="tp" inputmode="numeric" maxlength="3" style="width:96px;text-align:center" value="${esc(g.tempo[id]||'')}" placeholder="${vorgabe()}"><button class="l" data-a="tm" data-d="2" aria-label="2 schneller">+2</button></div></div>
+  <div class="unten"><div class="feld"><label for="tp">Dein Tempo heute, auch für das Metronom</label><div class="z"><button class="l" data-a="tm" data-d="-2" aria-label="2 langsamer">−2</button><input id="tp" inputmode="numeric" maxlength="3" style="width:96px;text-align:center" value="${esc(g.tempo[tkey(id,teil(n,u))]||'')}" placeholder="${vorgabe()}"><button class="l" data-a="tm" data-d="2" aria-label="2 schneller">+2</button></div></div>
   <div class="feld"><label for="merk">Bis hierher ohne Kraft</label><input id="merk" maxlength="80" placeholder="zum Beispiel: Zeile 5, E'''" value="${esc(g.merk?.[id]||'')}"></div>
   <div class="feld" id="hz"><span>Stimmgerät</span>${hzWahl()}</div>
   <div class="feld"><div class="z"><button class="l" data-a="hilft" aria-pressed="${g.hilft.includes(id)}">Hilft mir</button>${hat?`<a class="k" href="${fs(q,u.s)}" style="border-color:var(--li)">In forScore öffnen</a>`:''}<span class="g">${esc(u.buch)}</span></div></div>
   <div class="z" style="justify-content:space-between"><button class="l" data-a="geh" data-d="-1" ${i?'':'disabled'}>Vorige Übung</button><span class="g">Übung ${i+1} von ${l.length}</span><button class="l" data-a="geh" data-d="1" ${i<l.length-1?'':'disabled'}>Nächste Übung</button></div></div>`;
 }
 function letztes(n,t){ // letzter Eintrag zu derselben Uebung an einem anderen Tag
-  const v=Object.entries(S.log).filter(([k])=>+k!==n&&T(+k)).flatMap(([k,x])=>T(+k).ue.filter(u=>u.t===t&&(x.tempo?.[u.id]||x.merk?.[u.id])).map(u=>[x.fertig||x.begonnen,x.merk?.[u.id],x.tempo?.[u.id]])).sort((a,b)=>a[0]<b[0]?1:-1)[0];
+  const v=Object.entries(S.log).filter(([k])=>+k!==n&&T(+k)).flatMap(([k,x])=>T(+k).ue.filter(u=>u.t===t).map(u=>[x.fertig||x.begonnen,x.merk?.[u.id],u.teile?u.teile.map((a,j)=>x.tempo?.[tkey(u.id,j)]&&a+' '+x.tempo[tkey(u.id,j)]).filter(Boolean).join(', '):x.tempo?.[u.id]]).filter(y=>y[1]||y[2])).sort((a,b)=>a[0]<b[0]?1:-1)[0];
   return v?[v[1]&&'bis '+esc(v[1]),v[2]&&'Tempo '+esc(v[2])].filter(Boolean).join(' · '):'';
 }
 function uhr(){
@@ -370,6 +375,7 @@ const A={
   fertig:()=>{const {n,id}=offen;stopp();const g=L(n);if(!g.ok.includes(id))g.ok.push(id);const l=ue(n),i=l.findIndex(u=>u.id===id),x=l.slice(i+1).concat(l.slice(0,i)).find(u=>!g.ok.includes(u.id));if(typeof n==='string'){g.ende=1;sp();zeig('heute');return;}sp();x?auf(n,x.id):zeig('eintrag',{n});},
   geh:d=>{const {n,id}=offen,l=ue(n);auf(n,l[l.findIndex(u=>u.id===id)+ +d.d].id);},
   tm:d=>{const e=$('#tp'),v=parseInt(e.value)||vorgabe();e.value=Math.max(20,Math.min(300,v+ +d.d));tempo();},
+  teil:d=>{(L(offen.n).teil??={})[offen.id]=+d.j;sp();document.querySelectorAll('.tl button').forEach((b,j)=>b.setAttribute('aria-pressed',j===+d.j));const e=$('#tp');e.value=G(offen.n).tempo[tk()]||'';e.placeholder=vorgabe();if(metro){metroAus();metroFolgt();}},
   halt:()=>{rekAus();stopp();uhr();}, metro:()=>{const {n,id}=offen,an=!metroSoll();(L(n).still??={})[id]=!an;sp();$('#me').setAttribute('aria-pressed',an);metroFolgt();},
   stimm:()=>{if(mikStand!=='an'){mikAn();return;}frageHz();}, hz:d=>{S.hz=Math.max(STIMM.von,Math.min(STIMM.bis,S.hz+ +d.d));sp();hzNeu();},
   stimmweg:()=>{S.stimmAus=!S.stimmAus;if(S.stimmAus){mikAus();stromWeg();}else tonArt();sp();if(dlg.open)dlg.close();if(sicht==='ueben'){const y=scrollY;mal();scrollTo(0,y);if(!S.stimmAus&&lauf)mikAn();}},
@@ -384,7 +390,7 @@ const A={
   raus, kopie, rein:()=>rein($('#txt').value), ton:()=>{S.ton=!S.ton;sp();mal();}
 };
 function vorziehen(n){const j=naechster();if(j!==n){S.folge=S.folge.filter(x=>x!==n);S.folge.splice(S.folge.indexOf(j),0,n);}sp();zeig('heute');}
-function tempo(){const v=$('#tp').value.replace(/\D/g,''),g=L(offen.n);if(v)g.tempo[offen.id]=v;else delete g.tempo[offen.id];sp();}
+function tempo(){const v=$('#tp').value.replace(/\D/g,''),g=L(offen.n);if(v)g.tempo[tk()]=v;else delete g.tempo[tk()];sp();}
 document.addEventListener('click',e=>{if(e.target.id==='blatt'){const q=e.target.getBoundingClientRect(),x=(e.clientX-q.left)/q.width;if(x<.25)blaettern(-1);else if(x>.75)blaettern(1);return;}const b=e.target.closest('button');if(!b)return;if(b.parentNode.id==='nav'){A.s(b.dataset);return;}const f=A[b.dataset.a];if(f)f(b.dataset);});
 document.addEventListener('input',e=>{const i=e.target.id;if(i==='tp')tempo();else if(i==='merk'){const g=L(offen.n);g.merk??={};if(e.target.value.trim())g.merk[offen.id]=e.target.value;else delete g.merk[offen.id];sp();}else if(i==='thoch')te.hoch=e.target.value;else if(i==='notiz'||i==='hoch'){L(offen.n)[i]=e.target.value;sp();}});
 document.addEventListener('change',e=>{if(e.target.id==='pdfs'&&e.target.files.length)einlesen(e.target.files);if(e.target.id==='dat'&&e.target.files[0])e.target.files[0].text().then(rein);});
