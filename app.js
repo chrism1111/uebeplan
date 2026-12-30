@@ -45,8 +45,13 @@ let lauf=null, halt=null; // lauf {n,id,seit,art:'spiel'|'ruhe',vor,ziel}; halt 
 const sek=(n,id)=>(G(n).zeit[id]||0)+(lauf&&lauf.n===n&&lauf.id===id?(Date.now()-lauf.seit)/1000:0);
 const phase=()=>lauf?(lauf.vor||0)+(Date.now()-lauf.seit)/1000:halt?.vor||0;
 function ton(){ try{ac??=new (window.AudioContext||webkitAudioContext)();ac.resume();}catch(e){} }
-function start(n,id,art,vor,ziel){ stopp(); halt=null; L(n); lauf={n,id,seit:Date.now(),art,vor:vor||0,ziel}; S.lauf={n,id,seit:lauf.seit}; sp(); ton(); navigator.wakeLock?.request('screen').then(l=>{if(lauf)lock=l;else l.release();}).catch(()=>{}); }
-function stopp(){ stimmMerk(); if(!lauf) return; const l=lauf; halt={art:l.art,vor:phase(),ziel:l.ziel}; L(l.n).zeit[l.id]=Math.round(Math.min(sek(l.n,l.id),(G(l.n).zeit[l.id]||0)+5400)); lauf=null; delete S.lauf; sp(); lock?.release?.().catch(()=>{}); lock=null; }
+// Bildschirm bleibt an, solange die App vorn ist: 15 min nach der letzten Beruehrung, bei laufender Uhr 60 min
+let tipp=Date.now(), lockWill=false;
+const wachSoll=()=>!document.hidden&&Date.now()-tipp<(lauf?60:15)*6e4;
+async function wach(){ if(!navigator.wakeLock) return; if(!wachSoll()){lock?.release().catch(()=>{});lock=null;return;} if(lock&&!lock.released||lockWill) return; lockWill=true; try{const l=await navigator.wakeLock.request('screen');lock=l;}catch(e){} lockWill=false; if(!wachSoll()) wach(); }
+setInterval(wach,30000); for(const e of ['pointerdown','keydown']) addEventListener(e,()=>{tipp=Date.now();wach();},true);
+function start(n,id,art,vor,ziel){ stopp(); halt=null; L(n); lauf={n,id,seit:Date.now(),art,vor:vor||0,ziel}; S.lauf={n,id,seit:lauf.seit}; sp(); ton(); wach(); }
+function stopp(){ stimmMerk(); if(!lauf) return; const l=lauf; halt={art:l.art,vor:phase(),ziel:l.ziel}; L(l.n).zeit[l.id]=Math.round(Math.min(sek(l.n,l.id),(G(l.n).zeit[l.id]||0)+5400)); lauf=null; delete S.lauf; sp(); }
 // ---------- Metronom ----------
 let metro=null; // laeuft von selbst in den Spielphasen, der Knopf schaltet es je Uebung ab
 const metroSoll=()=>{const {n,id}=offen,x=G(n).still?.[id];return x===undefined?!!(T(n).ue.find(u=>u.id===id).bpm.length||G(n).tempo[id]):!x;};
@@ -56,21 +61,28 @@ function metroFolgt(){ const an=sicht==='ueben'&&lauf?.art==='spiel'&&!rek&&metr
 // ---------- Stimmgeraet: hoert nur zu, waehrend geuebt wird. Aufgenommen wird nur auf Knopfdruck (Aufnahmen). ----------
 let mik=null, mikStand='aus', stumm=0; // mik {strom,quelle,an,uhr,wert}
 const hoert=()=>sicht==='test'||sicht==='ueben'&&!S.stimmAus, MIK={audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}};
+// iPadOS merkt sich die Erlaubnis in Home-Bildschirm-Apps nicht. Deshalb bleibt der einmal erlaubte Strom
+// stumm offen (vorrat), statt bei jeder Uebung neu zu fragen. Ganz zu: Stimmgeraet ausgeblendet oder App beendet.
+let vorrat=null;
+const spur=()=>vorrat?.getAudioTracks()[0];
+async function stromHolen(){ if(spur()?.readyState!=='live') vorrat=await navigator.mediaDevices.getUserMedia(MIK); spur().enabled=true; return vorrat; }
+function stromWeg(){ vorrat?.getTracks().forEach(t=>t.stop()); vorrat=null; }
 async function mikAn(){
   if(mik||mikStand==='wartet'||!hoert()) return; ton();
   if(!ac||!navigator.mediaDevices?.getUserMedia){mikStand='fehlt';stimmZeig(null);return;}
   mikStand='wartet'; stimmZeig(null);
-  try{ const strom=await navigator.mediaDevices.getUserMedia(MIK);
-    if(!hoert()||document.hidden){strom.getTracks().forEach(t=>t.stop());mikStand='aus';return;}
+  try{ const strom=await stromHolen();
+    if(!hoert()||document.hidden){if(S.stimmAus&&sicht!=='test')stromWeg();else spur().enabled=false;mikStand='aus';return;}
     const quelle=ac.createMediaStreamSource(strom), an=ac.createAnalyser(); an.fftSize=4096; let k=quelle;
     for(const q of [.51,.6,.9,2.56]){const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=STIMM.filter;f.Q.value=20*Math.log10(q);k.connect(f);k=f;} k.connect(an);
-    const x=new Float32Array(4096), wert=new Stimmung(), zeiger=new Anzeige(); mik={strom,quelle,an,wert}; mikStand='an'; strom.getTracks()[0].onended=()=>{mikAus();stimmZeig(null);};
+    const x=new Float32Array(4096), wert=new Stimmung(), zeiger=new Anzeige(); mik={strom,quelle,an,wert}; mikStand='an'; strom.getTracks()[0].onended=()=>{mikAus();vorrat=null;stimmZeig(null);};
+    setTimeout(()=>{if(mik?.strom===strom&&spur()?.muted&&!document.hidden&&!rek){mikAus();stromWeg();mikAn();}},2500); // nach App-Wechsel stumm geblieben: neu holen
     mik.uhr=setInterval(()=>{ if(!hoert()) return; an.getFloatTimeDomainData(x); const t=performance.now()/1000, e=wert.mess(t,tonhoehe(x,ac.sampleRate),S.hz); if(sicht==='test'){testMess(e,t);return;} if(!offen) return; stimmZeig(zeiger.mess(t,e.cent,e.note));
       if(e.plus&&lauf?.art==='spiel'&&t>stumm){const g=L(offen.n),z=(g.stimm??={})[offen.id]??=[0,0,0];e.plus.forEach((v,i)=>z[i]=Math.round((z[i]+v)*100)/100);const d=e.plus[0]+e.plus[1]+e.plus[2],q=(g.prof??={})[e.note]??=[0,0];q[0]=Math.round((q[0]+e.cent*d)*100)/100;q[1]=Math.round((q[1]+d)*100)/100;g.neuStimm=1;} },50);
   }catch(e){ mikStand=e.name==='NotAllowedError'?'verboten':'fehlt'; }
   stimmZeig(null);
 }
-function mikAus(){ rekAus(); if(mik){clearInterval(mik.uhr);mik.quelle.disconnect();mik.strom.getTracks().forEach(t=>t.stop());mik=null;stimmMerk();} if(mikStand==='an')mikStand='aus'; }
+function mikAus(){ rekAus(); if(mik){clearInterval(mik.uhr);mik.quelle.disconnect();mik.strom.getTracks().forEach(t=>t.enabled=false);mik=null;stimmMerk();} if(mikStand==='an')mikStand='aus'; }
 function stimmMerk(){ for(const g of Object.values(S.log)) if(g.neuStimm){delete g.neuStimm;sp();} }
 const sgPos=c=>61+c*37/STIMM.skala; // links davon steht der Tonname
 const sgSkala=()=>[-STIMM.gelb,-STIMM.gruen,0,STIMM.gruen,STIMM.gelb].map(c=>`<i class="m${c?'':' o'}" style="left:${sgPos(c)}%"></i><em style="left:${sgPos(c)}%">${Math.abs(c)}</em>`).join('');
@@ -352,7 +364,7 @@ const A={
   tm:d=>{const e=$('#tp'),v=parseInt(e.value)||vorgabe();e.value=Math.max(20,Math.min(300,v+ +d.d));tempo();},
   halt:()=>{rekAus();stopp();uhr();}, metro:()=>{const {n,id}=offen,an=!metroSoll();(L(n).still??={})[id]=!an;sp();$('#me').setAttribute('aria-pressed',an);metroFolgt();},
   stimm:()=>{if(mikStand!=='an'){mikAn();return;}frageHz();}, hz:d=>{S.hz=Math.max(STIMM.von,Math.min(STIMM.bis,S.hz+ +d.d));sp();hzNeu();},
-  stimmweg:()=>{S.stimmAus=!S.stimmAus;if(S.stimmAus)mikAus();sp();if(dlg.open)dlg.close();if(sicht==='ueben'){const y=scrollY;mal();scrollTo(0,y);if(!S.stimmAus&&lauf)mikAn();}},
+  stimmweg:()=>{S.stimmAus=!S.stimmAus;if(S.stimmAus){mikAus();stromWeg();}sp();if(dlg.open)dlg.close();if(sicht==='ueben'){const y=scrollY;mal();scrollTo(0,y);if(!S.stimmAus&&lauf)mikAn();}},
   bl:d=>blaettern(+d.d), lesen:d=>zeig('lesen',{s:+d.n}),
   pdfweg:()=>frage('Noten löschen?','Die PDFs werden nur aus der App entfernt. In iCloud bleiben sie, deine Einträge auch.','Löschen',async()=>{await db('readwrite',o=>o.clear()).catch(()=>{});await holDa();blatt.k=null;mal();}),
   hilft:()=>{um(L(offen.n).hilft,offen.id);sp();document.querySelector('[data-a=hilft]').setAttribute('aria-pressed',L(offen.n).hilft.includes(offen.id));},
@@ -370,7 +382,7 @@ document.addEventListener('input',e=>{const i=e.target.id;if(i==='tp')tempo();el
 document.addEventListener('change',e=>{if(e.target.id==='pdfs'&&e.target.files.length)einlesen(e.target.files);if(e.target.id==='dat'&&e.target.files[0])e.target.files[0].text().then(rein);});
 document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||dlg.open)return;const d={ArrowRight:1,PageDown:1,ArrowDown:1,ArrowLeft:-1,PageUp:-1,ArrowUp:-1}[e.key];if(d&&/Left|Right|Page/.test(e.key)&&blaettern(d))e.preventDefault();else if(d&&blatt.bis>blatt.von&&innerHeight>innerWidth&&blaettern(d))e.preventDefault();});
 let rz=null; addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{const k=blattK();if(k!==null&&da.has(k))zeichne(k,blatt.s);},200);});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){rekAus();if(te?.akt)testStopp();else mikAus();}else{if(sicht==='ueben'){stimmZeig(null);if(lauf)mikAn();}if(sicht==='heute')mal();if(lauf&&!lock)navigator.wakeLock?.request('screen').then(l=>lock=l).catch(()=>{});}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){rekAus();if(te?.akt)testStopp();else mikAus();}else{if(sicht==='ueben'){stimmZeig(null);if(lauf)mikAn();}if(sicht==='heute')mal();tipp=Date.now();wach();}});
 // Neustart mitten in einer Uebung: Zeit bis zum Schliessen zaehlt hoechstens bis zum Uebungsende, dann Pause
 if(S.lauf&&T(S.lauf.n)){const {n,id,seit}=S.lauf,u=T(n).ue.find(x=>x.id===id);delete S.lauf;if(u&&!S.log[n]?.fertig){const g=L(n),alt0=g.zeit[id]||0;g.zeit[id]=Math.round(Math.max(alt0,Math.min(mi(n,u)*60||0,alt0+(Date.now()-seit)/1000)));g.pos=id;}sp();}
 Promise.all([holDa(),holAufn()]).then(()=>mal());
