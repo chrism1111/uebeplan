@@ -118,14 +118,14 @@ let aufn=[], rek=null, spielt=null; // rek {r,ab,eigen}, spielt {k,a}
 const holAufn=()=>tdb('readonly',o=>o.getAll()).then(l=>{aufn=l.sort((a,b)=>a.k-b.k);}).catch(()=>{});
 const istBallade=u=>/^(poor|melancholy|stardust|memories|sentimental|f4)/.test(u.id), wocheOhne=()=>!aufn.length||alt(aufn[aufn.length-1].d)>=7;
 async function rekAn(){
-  if(rek) return; const {n,id}=offen,u=T(n).ue.find(x=>x.id===id); if(!window.MediaRecorder||!navigator.mediaDevices?.getUserMedia){rekText('Aufnehmen geht hier nicht');return;}
+  if(rek) return; const {n,id}=offen,u=T(n).ue.find(x=>x.id===id); if(!window.MediaRecorder||!navigator.mediaDevices?.getUserMedia){rekFehl('Aufnehmen geht hier nicht');return;}
   rek={ab:0}; const ich=rek; ton(); await mikAn(); let strom=mik?.strom;
-  try{ if(!strom) strom=ich.eigen=await navigator.mediaDevices.getUserMedia(MIK); }catch(e){ if(rek===ich)rek=null; rekText('Mikrofon gesperrt'); return; }
+  try{ if(!strom) strom=ich.eigen=await navigator.mediaDevices.getUserMedia(MIK); }catch(e){ if(rek===ich)rek=null; rekFehl('Mikrofon gesperrt'); return; }
   if(rek!==ich||sicht!=='ueben'||offen.id!==id){ich.eigen?.getTracks().forEach(t=>t.stop());if(rek===ich)rek=null;return;}
   const typ=['audio/mp4','audio/webm'].find(t=>MediaRecorder.isTypeSupported(t)), r=ich.r=new MediaRecorder(strom,{...(typ&&{mimeType:typ}),audioBitsPerSecond:128000}), teile=[];
   ich.ab=Date.now(); r.ondataavailable=e=>e.data.size&&teile.push(e.data);
-  r.onstop=async()=>{ ich.eigen?.getTracks().forEach(t=>t.stop()); const s=Math.round((ich.bis-ich.ab)/1000); if(s<3||!teile.length){rekText('Zu kurz, nicht gespeichert');return;}
-    const b=new Blob(teile,{type:r.mimeType||typ}), k=ich.ab; try{const buf=await b.arrayBuffer();await tdb('readwrite',(m,t)=>{t.put(buf,k);return m.put({k,d:heute(),n,t:u.t,s,typ:b.type});});await holAufn();rekText('Gespeichert, '+mmss(s));if(sicht==='verlauf')mal();}catch(e){rekText('Speichern ging nicht');} };
+  r.onstop=async()=>{ ich.eigen?.getTracks().forEach(t=>t.stop()); const s=Math.round((ich.bis-ich.ab)/1000); if(s<3||!teile.length){rekFehl('Zu kurz, nicht gespeichert');return;}
+    const b=new Blob(teile,{type:r.mimeType||typ}), k=ich.ab; try{const buf=await b.arrayBuffer();await tdb('readwrite',(m,t)=>{t.put(buf,k);return m.put({k,d:heute(),n,t:u.t,s,typ:b.type});});await holAufn();delete S.rekF;sp();rekText('Gespeichert, '+mmss(s));if(sicht==='verlauf')mal();}catch(e){rekFehl('Speichern ging nicht');} };
   r.start(1000); metroAus(); if(lauf?.art!=='spiel'||lauf.id!==id) start(n,id,'spiel'); uhr();
 }
 function rekAus(){ if(!rek) return; const x=rek; rek=null; x.bis=Date.now(); if(x.r&&x.r.state!=='inactive') x.r.stop(); }
@@ -134,7 +134,8 @@ const abspielAus=()=>{ if(spielt){spielt.a.pause();URL.revokeObjectURL(spielt.a.
 async function abspielen(k){ const war=spielt?.k; abspielAus(); if(war!==k){const m0=aufn.find(x=>x.k===k),a=new Audio();spielt={k,a};a.onended=()=>{abspielAus();if(sicht==='verlauf')aufnNeu();};const buf=await tdb('readonly',(m,t)=>t.get(k)).catch(()=>null);if(spielt?.k!==k)return;if(!buf){abspielAus();return;}a.src=URL.createObjectURL(new Blob([buf],{type:m0.typ}));a.play().catch(()=>{});} aufnNeu(); }
 const aufnInnen=()=>{ const g={}; for(const x of aufn)(g[x.t]??=[]).push(x); return Object.entries(g).map(([t,l])=>`<h3>${esc(t)}</h3><ul>${l.map((x,i)=>`<li class="u ar"><span><b>${dt(x.d)}</b> <span class="g">${mmss(x.s)}${l.length>1?i===0?' · älteste':i===l.length-1?' · neueste':'':''}</span></span><div class="z"><button class="l" data-a="hoer" data-k="${x.k}">${spielt?.k===x.k?'Stopp':'Anhören'}</button><button class="l" data-a="teilen" data-k="${x.k}">Teilen</button><button class="l" data-a="aufnweg" data-k="${x.k}">Löschen</button></div></li>`).join('')}</ul>`).join(''); };
 const aufnNeu=()=>{const e=$('#al');if(e)e.innerHTML=aufnInnen();};
-const aufnListe=()=>aufn.length?`<h2>Aufnahmen</h2><p class="g">Liegen nur auf diesem Gerät und sind nicht in der Sicherung. Was du behalten willst, legst du mit „Teilen“ in iCloud ab.</p><div id="al">${aufnInnen()}</div>`:'';
+const aufnListe=()=>`<h2>Aufnahmen</h2>${S.rekF?`<p class="hin">Letzter Versuch am ${dt(S.rekF.d)}: ${esc(S.rekF.t)}.</p>`:''}${aufn.length?`<p class="g">Liegen nur auf diesem Gerät und sind nicht in der Sicherung. Was du behalten willst, legst du mit „Teilen“ in iCloud ab.</p><div id="al">${aufnInnen()}</div>`:`<p>Auf diesem Gerät ist noch keine Aufnahme gespeichert. Öffne eine Ballade oder Finlandia und tippe oben rechts auf „Aufnehmen“. Zum Beenden tippst du auf denselben Knopf.</p>`}`;
+const rekFehl=t=>{S.rekF={d:heute(),t};sp();rekText(t);if(sicht==='verlauf')mal();};
 async function teilen(k){ const x=aufn.find(x=>x.k===k),buf=await tdb('readonly',(m,t)=>t.get(k)); const f=new File([buf],`${x.t.replace(/[^\wÄÖÜäöüß ]/g,'')}_${x.d}.${/webm/.test(x.typ)?'webm':'m4a'}`,{type:x.typ}); if(navigator.canShare?.({files:[f]})){navigator.share({files:[f]}).catch(()=>{});return;} const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5e3); }
 // ---------- Standortbestimmung: alle 4 Wochen dieselben Aufgaben ----------
 const PRUEF=[58,65,70,74,77]; let te=null; // te {akt,lang,toene,hoch,cur}
@@ -300,7 +301,7 @@ function zeitTabelle(){ // geplant gegen gebraucht, nur abgehakte Uebungen mit T
 }
 function vVerlauf(){
   const f=Object.entries(S.log).filter(([n,g])=>g.fertig&&T(+n)).map(([n,g])=>({n:+n,g})).sort((a,b)=>a.g.fertig<b.g.fertig?-1:a.g.fertig>b.g.fertig?1:a.n-b.n);
-  if(!f.length) return `<div class="kopf"><h1>Verlauf</h1><div></div></div><p>Noch keine Einträge. Sobald du Tag ${naechster()} abschließt, siehst du hier Höhe, Ansatz und deine Notizen.</p>`+testListe()+profil()+aufnListe()+zeitTabelle();
+  if(!f.length) return `<div class="kopf"><h1>Verlauf</h1><div></div></div><p>Noch keine Einträge. Sobald du Tag ${naechster()} abschließt, siehst du hier Höhe, Ansatz und deine Notizen.</p>`+aufnListe()+testListe()+profil()+zeitTabelle();
   const hz={}; for(const x of Object.entries(S.log)) if(T(+x[0])) for(const id of x[1].hilft||[]){const u=T(+x[0]).ue.find(u=>u.id===id);if(u)hz[u.t]=(hz[u.t]||0)+1;}
   const min=Math.round(Object.values(S.log).reduce((a,g)=>a+Object.values(g.zeit||{}).reduce((b,s)=>b+s,0),0)/60), ho=f.filter(x=>HT.includes(x.g.hoch)), best=ho.reduce((a,x)=>HT.indexOf(x.g.hoch)>HT.indexOf(a)?x.g.hoch:a,'');
   return `<div class="kopf"><h1>Verlauf</h1><div>${f.length} von ${PLAN.length} Tagen</div></div><div class="wo"><div><strong>${esc(best||'–')}</strong>höchster lockerer Ton</div><div><strong>${min}</strong>Minuten mit Timer</div><div><strong>${S.dienst.length}</strong>${S.dienst.length===1?'Diensttag':'Diensttage'}</div></div>`+
@@ -308,7 +309,7 @@ function vVerlauf(){
   (f.filter(x=>x.g.ansatz).length>1?`<h2>Ansatz</h2>${kurve(f.filter(x=>x.g.ansatz).map(x=>[x.n,x.g.ansatz]),i=>i,1,5)}`:'')+
   ((st=>st.length?`<h2>Stimmung</h2>${st.length>1?`<p class="g">Anteil der gehaltenen Töne im grünen Bereich, in Prozent</p>${kurve(st.map(x=>[x.n,anteile(x.g).p[0]]),i=>i,0,100)}`:stimmBalken(st[0].g)}`:'')(f.filter(x=>anteile(x.g))))+
   (Object.keys(hz).length?`<h2>Hilft mir</h2><ul>${Object.entries(hz).sort((a,b)=>b[1]-a[1]).slice(0,12).map(([t,z])=>`<li class="u" style="justify-content:space-between;padding:10px 0"><b>${esc(t)}</b><span>${z}×</span></li>`).join('')}</ul>`:'')+
-  testListe()+profil()+aufnListe()+zeitTabelle()+
+  aufnListe()+testListe()+profil()+zeitTabelle()+
   `<h2>Einträge</h2><ul>${f.slice().reverse().map(({n,g})=>`<li class="u"><button class="n" data-a="eintrag" data-n="${n}"><span><b>Tag ${n} · ${dt(g.fertig)}${g.kurz?' · kurz':''}</b><small>${[g.hoch&&'Höhe '+g.hoch,g.ansatz&&'Ansatz '+g.ansatz,anteile(g)&&'Stimmung '+anteile(g).p.join(' / ')+' %',g.notiz].filter(Boolean).map(esc).join(' · ')||'ohne Angaben'}</small></span><span>Ändern</span></button></li>`).join('')}</ul>`;
 }
 function kurve(p,name,lo,hi){ // Punkte (Tag, Wert) in Uebereihenfolge
