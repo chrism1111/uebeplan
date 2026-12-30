@@ -1,7 +1,7 @@
 'use strict';
 // Stimmgeraet: Tonhoehe erkennen und gehaltene Toene bewerten. Hier lassen sich alle Grenzen aendern.
 const STIMM={
-  gruen:5, gelb:15,            // Cent Abweichung: bis gruen, bis gelb, darueber rot
+  gruen:5, gelb:15, skala:25,            // Cent Abweichung: bis gruen, bis gelb, darueber rot
   von:438, bis:444, normal:442, // Stimmton in Hz
   halten:.5,                   // Sekunden, ab denen ein Ton zaehlt
   tief:160, hoch:2100,         // Hz klingend. Unter 160 (notiert F# unter dem System) = Pedaltoene, zaehlen nicht
