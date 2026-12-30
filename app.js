@@ -3,12 +3,12 @@
 // ---------- Speicher ----------
 const KEY='reinhardt-uebeplan-1', $=s=>document.querySelector(s), m=$('#m'), dlg=$('#dlg');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const NEU=()=>({v:1,folge:PLAN.map(t=>t.n),log:{},dienst:[],ton:true,gesichert:null});
+const NEU=()=>({v:1,folge:PLAN.map(t=>t.n),log:{},dienst:[],ton:true,gesichert:null,hz:STIMM.normal,stimmAus:false});
 let geht=true, S=laden(), sicht='heute', offen=null, tick=null, lock=null, ac=null;
 function pruef(o){ // nimmt nur gueltige Sicherungen an, neue Plantage kommen dazu
   if(!o||o.v!==1||typeof o.log!=='object'||!o.log||Array.isArray(o.log)||!Array.isArray(o.folge)) return null;
   const alle=PLAN.map(t=>t.n), r=Object.assign(NEU(),o); r.folge=[...new Set(o.folge)].filter(n=>alle.includes(n)); r.folge.push(...alle.filter(n=>!r.folge.includes(n)));
-  if(!Array.isArray(r.dienst)) r.dienst=[]; return r;
+  if(!Array.isArray(r.dienst)) r.dienst=[]; r.hz=Math.max(STIMM.von,Math.min(STIMM.bis,+r.hz||STIMM.normal)); return r;
 }
 function laden(){ try{const t=localStorage.getItem(KEY); return t&&pruef(JSON.parse(t))||NEU();}catch(e){return NEU();} }
 function sp(){ try{localStorage.setItem(KEY,JSON.stringify(S)); geht=true;}catch(e){geht=false;} }
@@ -34,11 +34,38 @@ const sek=(n,id)=>(G(n).zeit[id]||0)+(lauf&&lauf.n===n&&lauf.id===id?(Date.now()
 const phase=()=>lauf?(lauf.vor||0)+(Date.now()-lauf.seit)/1000:halt?.vor||0;
 function ton(){ try{ac??=new (window.AudioContext||webkitAudioContext)();ac.resume();}catch(e){} }
 function start(n,id,art,vor,ziel){ stopp(); halt=null; L(n); lauf={n,id,seit:Date.now(),art,vor:vor||0,ziel}; S.lauf={n,id,seit:lauf.seit}; sp(); ton(); navigator.wakeLock?.request('screen').then(l=>{if(lauf)lock=l;else l.release();}).catch(()=>{}); }
-function stopp(){ if(!lauf) return; const l=lauf; halt={art:l.art,vor:phase(),ziel:l.ziel}; L(l.n).zeit[l.id]=Math.round(Math.min(sek(l.n,l.id),(G(l.n).zeit[l.id]||0)+5400)); lauf=null; delete S.lauf; sp(); lock?.release?.().catch(()=>{}); lock=null; }
+function stopp(){ stimmMerk(); if(!lauf) return; const l=lauf; halt={art:l.art,vor:phase(),ziel:l.ziel}; L(l.n).zeit[l.id]=Math.round(Math.min(sek(l.n,l.id),(G(l.n).zeit[l.id]||0)+5400)); lauf=null; delete S.lauf; sp(); lock?.release?.().catch(()=>{}); lock=null; }
 // ---------- Metronom ----------
-let metro=null;
-function metroAn(){ ton(); if(!ac) return; let t=ac.currentTime+.08; const takt=()=>{const v=+($('#tp')?.value||0)||vorgabe(); if(t<ac.currentTime)t=ac.currentTime+.05; while(t<ac.currentTime+.2){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=1100;g.gain.setValueAtTime(.5,t);g.gain.exponentialRampToValueAtTime(.0001,t+.05);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.06);t+=60/v;}}; takt(); metro=setInterval(takt,50); }
+let metro=null; // laeuft von selbst in den Spielphasen, der Knopf schaltet es je Uebung ab
+const metroSoll=()=>{const {n,id}=offen,x=G(n).still?.[id];return x===undefined?!!(T(n).ue.find(u=>u.id===id).bpm.length||G(n).tempo[id]):!x;};
+function metroAn(){ ton(); if(!ac||metro) return; let t=ac.currentTime+.08; const takt=()=>{const v=Math.max(20,Math.min(300,+($('#tp')?.value||0)||vorgabe())); if(t<ac.currentTime)t=ac.currentTime+.05; while(t<ac.currentTime+.2){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=STIMM.klick;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.8,t+.002);g.gain.exponentialRampToValueAtTime(.0001,t+.05);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.06);t+=60/v;}}; takt(); metro=setInterval(takt,50); }
 function metroAus(){ clearInterval(metro); metro=null; }
+function metroFolgt(){ const an=sicht==='ueben'&&lauf?.art==='spiel'&&metroSoll(); if(an&&!metro) metroAn(); else if(!an&&metro) metroAus(); }
+// ---------- Stimmgeraet: hoert nur zu, waehrend geuebt wird. Nichts wird aufgenommen. ----------
+let mik=null, mikStand='aus', stumm=0; // mik {strom,quelle,an,uhr,wert}
+async function mikAn(){
+  if(mik||mikStand==='wartet'||S.stimmAus||sicht!=='ueben') return; ton();
+  if(!ac||!navigator.mediaDevices?.getUserMedia){mikStand='fehlt';stimmZeig(null);return;}
+  mikStand='wartet'; stimmZeig(null);
+  try{ const strom=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    if(S.stimmAus||sicht!=='ueben'||document.hidden){strom.getTracks().forEach(t=>t.stop());mikStand='aus';return;}
+    const quelle=ac.createMediaStreamSource(strom), an=ac.createAnalyser(); an.fftSize=4096; let k=quelle;
+    for(const q of [.51,.6,.9,2.56]){const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=STIMM.filter;f.Q.value=20*Math.log10(q);k.connect(f);k=f;} k.connect(an);
+    const x=new Float32Array(4096), wert=new Stimmung(); mik={strom,quelle,an,wert}; mikStand='an'; strom.getTracks()[0].onended=()=>{mikAus();stimmZeig(null);};
+    mik.uhr=setInterval(()=>{ if(!offen||sicht!=='ueben') return; an.getFloatTimeDomainData(x); const t=performance.now()/1000, e=wert.mess(t,tonhoehe(x,ac.sampleRate),S.hz); stimmZeig(e.cent);
+      if(e.plus&&lauf?.art==='spiel'&&t>stumm){const g=L(offen.n),z=(g.stimm??={})[offen.id]??=[0,0,0];e.plus.forEach((v,i)=>z[i]=Math.round((z[i]+v)*100)/100);g.neuStimm=1;} },50);
+  }catch(e){ mikStand=e.name==='NotAllowedError'?'verboten':'fehlt'; }
+  stimmZeig(null);
+}
+function mikAus(){ if(mik){clearInterval(mik.uhr);mik.quelle.disconnect();mik.strom.getTracks().forEach(t=>t.stop());mik=null;stimmMerk();} if(mikStand==='an')mikStand='aus'; }
+function stimmMerk(){ for(const g of Object.values(S.log)) if(g.neuStimm){delete g.neuStimm;sp();} }
+let zuletztTon=0;
+function stimmZeig(c){ const f=$('#sg'); if(!f) return; const jetzt=performance.now(); if(c===null&&mikStand==='an'&&jetzt-zuletztTon<400) return;
+  if(c===null){f.className='';$('#sn').style.left='50%';$('#sn').hidden=true;} else {zuletztTon=jetzt;const a=Math.abs(c);f.className=a<=STIMM.gruen?'gruen':a<=STIMM.gelb?'gelb':'rot';$('#sn').hidden=false;$('#sn').style.left=50+Math.max(-48,Math.min(48,c))+'%';}
+  const tx=mikStand==='an'?'':{aus:'Stimmgerät',wartet:'Mikrofon …',verboten:'Mikrofon gesperrt',fehlt:'kein Mikrofon'}[mikStand]; if($('#sx').textContent!==tx) $('#sx').textContent=tx; }
+const anteile=g=>{const z=[0,0,0];for(const x of Object.values(g.stimm||{}))x.forEach((v,i)=>z[i]+=v);const s=z[0]+z[1]+z[2];if(s<1)return null;const p=z.map(v=>v/s*100),o=p.map(Math.floor);[0,1,2].sort((a,b)=>(p[b]-o[b])-(p[a]-o[a])).slice(0,100-o[0]-o[1]-o[2]).forEach(i=>o[i]++);return {p:o,s};};
+const stimmBalken=g=>{const a=anteile(g);return a?`<div class="sb" role="img" aria-label="Grün ${a.p[0]}, gelb ${a.p[1]}, rot ${a.p[2]} Prozent">${['gruen','gelb','rot'].map((k,i)=>a.p[i]?`<i class="${k}" style="flex:${a.p[i]} 1 0"></i>`:'').join('')}</div><div class="sp"><span><b>${a.p[0]} %</b> grün</span><span><b>${a.p[1]} %</b> gelb</span><span><b>${a.p[2]} %</b> rot</span></div>`:'';};
+const hzWahl=()=>`<div class="z"><button class="l" data-a="hz" data-d="-1" aria-label="1 Hz tiefer" ${S.hz<=STIMM.von?'disabled':''}>−</button><b style="min-width:74px;text-align:center">${S.hz} Hz</b><button class="l" data-a="hz" data-d="1" aria-label="1 Hz höher" ${S.hz>=STIMM.bis?'disabled':''}>+</button><button class="l" data-a="stimmweg">${S.stimmAus?'Einblenden':'Ausblenden'}</button></div>`;
 const vorgabe=()=>{const u=offen&&T(offen.n)?.ue.find(x=>x.id===offen.id);return parseInt((u?.bpm[0]?.[1]||'60').replace(/^\D+/,''))||60;};
 // ---------- Noten: PDFs liegen nur auf dem Geraet (IndexedDB) ----------
 const DB=new Promise((ok,nein)=>{try{const q=indexedDB.open('reinhardt-noten',1);q.onupgradeneeded=()=>q.result.createObjectStore('pdf');q.onsuccess=()=>ok(q.result);q.onerror=()=>nein(q.error);}catch(e){nein(e);}}); DB.catch(()=>{});
@@ -70,15 +97,15 @@ async function zeichne(k,s){
 function seite(k,von,bis,s){ Object.assign(blatt,{von,bis,s:Math.max(von,Math.min(bis,s))}); const t=$('#sz'); if(t) t.textContent=bis>von?`Seite ${blatt.s-von+1} von ${bis-von+1}`:''; for(const [i,x] of [['#bz',von],['#bv',bis]]) if($(i)) $(i).disabled=blatt.s===x; zeichne(k,blatt.s); }
 const blaettern=d=>{const k=sicht==='ueben'?offen.n:sicht==='lesen'?'taeglich':null; if(k===null||!da.has(k)) return false; const z=blatt.s+d; if(z<blatt.von||z>blatt.bis) return true; seite(k,blatt.von,blatt.bis,z); scrollTo(0,0); return true;};
 const notenfeld=()=>`<div class="bf"><div id="blatt" class="leer"></div><p class="g" id="bm"></p></div>`;
-function pling(z){ if(!S.ton||!ac) return; try{[0,.35,.7].slice(0,z).forEach(t=>{const o=ac.createOscillator(),g=ac.createGain(),a=ac.currentTime+t;o.frequency.value=660;g.gain.setValueAtTime(.0001,a);g.gain.exponentialRampToValueAtTime(.25,a+.02);g.gain.exponentialRampToValueAtTime(.0001,a+.3);o.connect(g).connect(ac.destination);o.start(a);o.stop(a+.32);});}catch(e){} }
+function pling(z){ stumm=performance.now()/1000+z*.35+.5; if(!S.ton||!ac) return; try{[0,.35,.7].slice(0,z).forEach(t=>{const o=ac.createOscillator(),g=ac.createGain(),a=ac.currentTime+t;o.frequency.value=660;g.gain.setValueAtTime(.0001,a);g.gain.exponentialRampToValueAtTime(.25,a+.02);g.gain.exponentialRampToValueAtTime(.0001,a+.3);o.connect(g).connect(ac.destination);o.start(a);o.stop(a+.32);});}catch(e){} }
 const mmss=s=>{const v=s<0?'+':'';s=Math.abs(v?Math.floor(s):Math.ceil(s));return v+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
 // ---------- Ansichten ----------
-function zeig(s,o){ if(s!=='ueben'){metroAus();} sicht=s; offen=o??null; mal(); scrollTo(0,0); }
+function zeig(s,o){ if(s!=='ueben'){metroAus();mikAus();} sicht=s; offen=o??null; mal(); scrollTo(0,0); }
 function mal(){
   clearInterval(tick); tick=null; $('#nav').hidden=['ueben','lesen'].includes(sicht); $('#nav').style.display=$('#nav').hidden?'none':''; m.className=sicht;
   for(const b of $('#nav').children) b.setAttribute('aria-current',b.dataset.s===sicht);
   m.innerHTML=(geht?'':'<p class="hin">Speichern klappt in diesem Fenster nicht. Einträge gehen beim Schließen verloren.</p>')+({heute:vHeute,ueben:vUeben,eintrag:vEintrag,plan:vPlan,verlauf:vVerlauf,sichern:vSichern,noten:vNoten,lesen:vLesen})[sicht]();
-  if(sicht==='ueben'){ uhr(); tick=setInterval(uhr,250); if(da.has(offen.n)){const u=T(offen.n).ue.find(x=>x.id===offen.id);seite(offen.n,u.s,u.e,offen.seite||u.s);} }
+  if(sicht==='ueben'){ stimmZeig(null); uhr(); tick=setInterval(uhr,250); if(da.has(offen.n)){const u=T(offen.n).ue.find(x=>x.id===offen.id);seite(offen.n,u.s,u.e,offen.seite||u.s);} }
   if(sicht==='lesen'&&da.has('taeglich')) seite('taeglich',1,3,offen.s);
 }
 function kopf(n){const t=T(n);return `<div class="kopf"><h1>Tag ${n}</h1><div>${t.art} · ${esc(t.buch)}${t.start?`<br>Startton ${esc(t.start)}`:''}</div></div>`;}
@@ -108,14 +135,16 @@ function vHeute(){
 function zeile(n,u,w){const ok=G(n).ok.includes(u.id);return `<li class="u ${ok?'f':''} ${u===w?'j':''}"><button class="h" role="checkbox" aria-checked="${ok}" aria-label="${esc(u.t)} erledigt" data-a="haken" data-id="${esc(u.id)}"><span>${ok?'✓':''}</span></button><button class="n" data-a="ueben" data-id="${esc(u.id)}"><span><b>${esc(u.t)}</b>${G(n).kurz&&u.zus?`<small>${esc(u.zus)}</small>`:''}</span><span>${mi(n,u)?mi(n,u)+' min':'lesen'}</span></button></li>`;}
 function vUeben(){
   const {n,id}=offen, l=ue(n), i=l.findIndex(u=>u.id===id), u=l[i], g=G(n), z=letztes(n,u.t), hat=da.has(n);
-  return `<div id="ub"><div class="z"><button class="l" data-a="s" data-s="heute" aria-label="Zur Übersicht">Übersicht</button>
+  return `<div id="ub" class="${S.stimmAus?'':'sg'}"><div class="z"><button class="l" data-a="s" data-s="heute" aria-label="Zur Übersicht">Übersicht</button>
    <div class="w ti"><b>${esc(u.t)}</b><small>${[u.tempo,bpm(u)].filter(Boolean).map(esc).join(' · ')}${g.kurz&&u.zus?` · <b>${esc(u.zus)}</b>`:''}</small></div>
+   ${S.stimmAus?'':`<button id="sg" data-a="stimm" aria-label="Stimmgerät, ${S.hz} Hz"><i class="m"></i><i class="n" id="sn" hidden></i><span id="sx"></span><small>${S.hz}</small></button>`}
    <div class="uz"><b id="uhr" role="timer"></b><small id="ut"></small></div>
-   <button id="ss" class="v" data-a="ss"><span id="st"></span><small id="sk"></small></button><button id="ha" class="l" data-a="halt">Pause</button><button id="me" class="l" data-a="metro" aria-pressed="${!!metro}">Metronom</button><button class="l" data-a="fertig">Erledigt</button></div><div class="um"><i id="um"></i></div></div>
+   <button id="ss" class="v" data-a="ss"><span id="st"></span><small id="sk"></small></button><button id="ha" class="l" data-a="halt">Pause</button><button id="me" class="l" data-a="metro" aria-pressed="${metroSoll()}">Metronom</button><button class="l" data-a="fertig">Erledigt</button></div><div class="um"><i id="um"></i></div></div>
   ${z?`<p class="zu">Letztes Mal: ${z}</p>`:''}
   ${hat?notenfeld()+(u.e>u.s?`<div class="z bl"><button class="l" id="bz" data-a="bl" data-d="-1">Zurück blättern</button><span id="sz"></span><button class="l" id="bv" data-a="bl" data-d="1">Weiter blättern</button></div>`:''):`<div class="hin"><p>Die Noten für Tag ${n} sind noch nicht in der App. ${esc(u.buch)}, im Tages-PDF Seite ${u.s}.</p><div class="z"><button data-a="s" data-s="noten">Noten einlesen</button><a class="k" href="${fs(n,u.s)}">In forScore öffnen</a></div></div>`}
   <div class="unten"><div class="feld"><label for="tp">Dein Tempo heute, auch für das Metronom</label><div class="z"><button class="l" data-a="tm" data-d="-2" aria-label="2 langsamer">−2</button><input id="tp" inputmode="numeric" maxlength="3" style="width:96px;text-align:center" value="${esc(g.tempo[id]||'')}" placeholder="${vorgabe()}"><button class="l" data-a="tm" data-d="2" aria-label="2 schneller">+2</button></div></div>
   <div class="feld"><label for="merk">Bis hierher ohne Kraft</label><input id="merk" maxlength="80" placeholder="zum Beispiel: Zeile 5, E'''" value="${esc(g.merk?.[id]||'')}"></div>
+  <div class="feld" id="hz"><span>Stimmgerät</span>${hzWahl()}</div>
   <div class="feld"><div class="z"><button class="l" data-a="hilft" aria-pressed="${g.hilft.includes(id)}">Hilft mir</button>${hat?`<a class="k" href="${fs(n,u.s)}" style="border-color:var(--li)">In forScore öffnen</a>`:''}<span class="g">${esc(u.buch)}</span></div></div>
   <div class="z" style="justify-content:space-between"><button class="l" data-a="geh" data-d="-1" ${i?'':'disabled'}>Vorige Übung</button><span class="g">Übung ${i+1} von ${l.length}</span><button class="l" data-a="geh" data-d="1" ${i<l.length-1?'':'disabled'}>Nächste Übung</button></div></div>`;
 }
@@ -129,8 +158,8 @@ function uhr(){
   const ruhe=art==='ruhe', rest=ruhe?((lauf||halt).ziel||0)-ph:0;
   const an=ruhe&&!!lauf, tx=!lauf?(s?'Weiter':'Start'):an?'Ausruhen '+mmss(Math.max(0,rest)):'Ausruhen';
   if($('#st').textContent!==tx) $('#st').textContent=tx; $('#sk').textContent=an?'antippen: gleich spielen':''; $('#ss').classList.toggle('r',an); $('#ss').style.setProperty('--w',an&&lauf.ziel?Math.max(0,rest/lauf.ziel*100)+'%':'0%'); $('#ha').disabled=!lauf;
-  $('#ut').textContent=!art?(s?'angehalten':(z?`${mi(n,u)} min mit Pausen`:'in den Pausen')):ruhe?(lauf?'Ansatz ruht':'angehalten'):`gespielt ${mmss(Math.floor(ph))}`;
-  $('#ub').classList.toggle('ruht',ruhe&&!!lauf&&rest>0);
+  $('#ut').textContent=!art?(s?'angehalten':(z?'mit Pausen':'in den Pausen')):ruhe?(lauf?'Ansatz ruht':'angehalten'):`gespielt ${mmss(Math.floor(ph))}`;
+  metroFolgt(); $('#ub').classList.toggle('ruht',ruhe&&!!lauf&&rest>0);
   if(lauf&&ruhe&&rest<=0){if(rest>-3)pling(1);start(n,id,'spiel',-rest);uhr();return;} // nach der Ruhezeit von selbst weiter
   if(lauf&&z&&r<=0&&!lauf.p){lauf.p=1;if(r>-3)pling(3);}
 }
@@ -140,6 +169,7 @@ function vEintrag(){
   ${fehlt&&!g.fertig?`<p>${fehlt} ${fehlt===1?'Übung ist':'Übungen sind'} noch offen. Du kannst den Tag trotzdem abschließen.</p>`:''}
   <div class="feld"><label for="hoch">Höchster lockerer Ton</label><select id="hoch"><option value="">nicht notiert</option>${HT.map(t=>`<option ${g.hoch===t?'selected':''}>${t}</option>`).join('')}</select><small>Notiert für Bb-Trompete. C''' ist das hohe C.</small></div>
   <div class="feld"><span>Ansatz heute (1 = müde, 5 = sehr gut)</span><div class="z stufen">${[1,2,3,4,5].map(x=>`<button class="l" data-a="ansatz" data-x="${x}" aria-pressed="${g.ansatz===x}">${x}</button>`).join('')}</div></div>
+  ${anteile(g)?`<div class="feld"><span>So hast du gestimmt</span>${stimmBalken(g)}<small>Gemessen an ${mmss(Math.round(anteile(g).s))} Minuten gehaltener Töne. Grün bis ${STIMM.gruen} Cent, gelb bis ${STIMM.gelb} Cent, darüber rot.</small></div>`:''}
   <div class="feld"><label for="notiz">Notiz</label><textarea id="notiz">${esc(g.notiz)}</textarea></div>
   <div class="z"><button class="v" data-a="zu">${g.fertig?'Fertig':`Tag ${n} abschließen`}</button><button class="l" data-a="s" data-s="${g.fertig?'verlauf':'heute'}">Zurück</button>${g.fertig?`<button class="l" data-a="wieder">Tag wieder öffnen</button><button class="l" data-a="neutag" data-n="${n}">Tag neu anfangen</button>`:''}</div>`;
 }
@@ -155,8 +185,9 @@ function vVerlauf(){
   return `<div class="kopf"><h1>Verlauf</h1><div>${f.length} von ${PLAN.length} Tagen</div></div><div class="wo"><div><strong>${esc(best||'–')}</strong>höchster lockerer Ton</div><div><strong>${min}</strong>Minuten mit Timer</div><div><strong>${S.dienst.length}</strong>${S.dienst.length===1?'Diensttag':'Diensttage'}</div></div>`+
   (ho.length>1?`<h2>Höchster lockerer Ton</h2>${kurve(ho.map(x=>[x.n,HT.indexOf(x.g.hoch)]),i=>HT[i])}`:'')+
   (f.filter(x=>x.g.ansatz).length>1?`<h2>Ansatz</h2>${kurve(f.filter(x=>x.g.ansatz).map(x=>[x.n,x.g.ansatz]),i=>i,1,5)}`:'')+
+  ((st=>st.length?`<h2>Stimmung</h2>${st.length>1?`<p class="g">Anteil der gehaltenen Töne im grünen Bereich, in Prozent</p>${kurve(st.map(x=>[x.n,anteile(x.g).p[0]]),i=>i,0,100)}`:stimmBalken(st[0].g)}`:'')(f.filter(x=>anteile(x.g))))+
   (Object.keys(hz).length?`<h2>Hilft mir</h2><ul>${Object.entries(hz).sort((a,b)=>b[1]-a[1]).slice(0,12).map(([t,z])=>`<li class="u" style="justify-content:space-between;padding:10px 0"><b>${esc(t)}</b><span>${z}×</span></li>`).join('')}</ul>`:'')+
-  `<h2>Einträge</h2><ul>${f.slice().reverse().map(({n,g})=>`<li class="u"><button class="n" data-a="eintrag" data-n="${n}"><span><b>Tag ${n} · ${dt(g.fertig)}${g.kurz?' · 30 min':''}</b><small>${[g.hoch&&'Höhe '+g.hoch,g.ansatz&&'Ansatz '+g.ansatz,g.notiz].filter(Boolean).map(esc).join(' · ')||'ohne Angaben'}</small></span><span>Ändern</span></button></li>`).join('')}</ul>`;
+  `<h2>Einträge</h2><ul>${f.slice().reverse().map(({n,g})=>`<li class="u"><button class="n" data-a="eintrag" data-n="${n}"><span><b>Tag ${n} · ${dt(g.fertig)}${g.kurz?' · 30 min':''}</b><small>${[g.hoch&&'Höhe '+g.hoch,g.ansatz&&'Ansatz '+g.ansatz,anteile(g)&&'Stimmung '+anteile(g).p.join(' / ')+' %',g.notiz].filter(Boolean).map(esc).join(' · ')||'ohne Angaben'}</small></span><span>Ändern</span></button></li>`).join('')}</ul>`;
 }
 function kurve(p,name,lo,hi){ // Punkte (Tag, Wert) in Uebereihenfolge
   const W=760,H=190,y0=lo??Math.min(...p.map(a=>a[1]))-1,y1=hi??Math.max(...p.map(a=>a[1]))+1,x=i=>58+(W-84)*(p.length>1?i/(p.length-1):.5),y=v=>H-34-(H-54)*(v-y0)/(y1-y0),st=Math.max(1,Math.ceil(p.length/12)),ys=[];
@@ -192,6 +223,8 @@ async function kopie(){ try{await navigator.clipboard.writeText(inhalt());gemerk
 function rein(t){ let o=null; try{o=pruef(JSON.parse(t));}catch(e){} if(!o){sm('Das ist keine gültige Sicherung. Es wurde nichts geändert.');return;}
   const z=x=>Object.values(x.log).filter(g=>g.fertig).length;
   frage('Sicherung übernehmen?',`Die Sicherung enthält ${z(o)} abgeschlossene Tage. In der App sind es gerade ${z(S)}, sie werden ersetzt.`,'Übernehmen',()=>{lauf=null;S=o;delete S.lauf;sp();zeig('heute');}); }
+function hzNeu(){ if($('#hz')) $('#hz').innerHTML='<span>Stimmgerät</span>'+hzWahl(); if($('#hd')) $('#hd').innerHTML=hzWahl(); const k=$('#sg small'); if(k) k.textContent=S.hz; }
+function frageHz(){ dlg.innerHTML=`<h2>Stimmgerät</h2><p>Grün bis ${STIMM.gruen} Cent, gelb bis ${STIMM.gelb} Cent, darüber rot.</p><div id="hd">${hzWahl()}</div><div class="z" style="margin-top:18px"><button class="v" id="nein">Fertig</button></div>`; $('#nein').onclick=()=>dlg.close(); dlg.showModal(); }
 function frage(t,p,ja,fn){ dlg.innerHTML=`<h2>${esc(t)}</h2><p>${esc(p)}</p><div class="z"><button class="v" id="ja">${esc(ja)}</button><button class="l" id="nein">Abbrechen</button></div>`; $('#ja').onclick=()=>{dlg.close();fn();}; $('#nein').onclick=()=>dlg.close(); dlg.showModal(); }
 // ---------- Bedienung ----------
 const um=(a,x)=>{const i=a.indexOf(x);i<0?a.push(x):a.splice(i,1);};
@@ -203,11 +236,13 @@ const A={
   dienst:d=>{const h=S.dienst.find(x=>x.d===heute());if(h)h.art=d.x;else S.dienst.push({d:heute(),art:d.x});sp();mal();scrollTo(0,0);},
   dienstweg:()=>{S.dienst=S.dienst.filter(x=>x.d!==heute());sp();mal();},
   tausch:d=>vorziehen(+d.x), wahl:d=>{const n=+d.n;if(n===naechster()){zeig('heute');return;}frage(`Tag ${n} als Nächstes?`,`Tag ${n} rückt vor Tag ${naechster()}. Es fällt nichts weg.`,'Vorziehen',()=>vorziehen(n));},
-  ss:()=>{const {n,id}=offen;if(!lauf)start(n,id,halt?.art||'spiel',halt?.vor,halt?.ziel);else if(lauf.art==='spiel'){const d=phase();start(n,id,'ruhe',0,d);}else start(n,id,'spiel');uhr();},
+  ss:()=>{const {n,id}=offen;if(!lauf){start(n,id,halt?.art||'spiel',halt?.vor,halt?.ziel);mikAn();}else if(lauf.art==='spiel'){const d=phase();stimmMerk();start(n,id,'ruhe',0,d);}else start(n,id,'spiel');uhr();},
   fertig:()=>{const {n,id}=offen;stopp();const g=L(n);if(!g.ok.includes(id))g.ok.push(id);const l=ue(n),i=l.findIndex(u=>u.id===id),x=l.slice(i+1).concat(l.slice(0,i)).find(u=>!g.ok.includes(u.id));sp();x?auf(n,x.id):zeig('eintrag',{n});},
   geh:d=>{const {n,id}=offen,l=ue(n);auf(n,l[l.findIndex(u=>u.id===id)+ +d.d].id);},
   tm:d=>{const e=$('#tp'),v=parseInt(e.value)||vorgabe();e.value=Math.max(20,Math.min(300,v+ +d.d));tempo();},
-  halt:()=>{stopp();uhr();}, metro:()=>{metro?metroAus():metroAn();$('#me').setAttribute('aria-pressed',!!metro);},
+  halt:()=>{stopp();uhr();}, metro:()=>{const {n,id}=offen,an=!metroSoll();(L(n).still??={})[id]=!an;sp();$('#me').setAttribute('aria-pressed',an);metroFolgt();},
+  stimm:()=>{if(mikStand!=='an'){mikAn();return;}frageHz();}, hz:d=>{S.hz=Math.max(STIMM.von,Math.min(STIMM.bis,S.hz+ +d.d));sp();hzNeu();},
+  stimmweg:()=>{S.stimmAus=!S.stimmAus;if(S.stimmAus)mikAus();sp();if(dlg.open)dlg.close();if(sicht==='ueben'){const y=scrollY;mal();scrollTo(0,y);if(!S.stimmAus&&lauf)mikAn();}},
   bl:d=>blaettern(+d.d), lesen:d=>zeig('lesen',{s:+d.n}),
   pdfweg:()=>frage('Noten löschen?','Die PDFs werden nur aus der App entfernt. In iCloud bleiben sie, deine Einträge auch.','Löschen',async()=>{await db('readwrite',o=>o.clear()).catch(()=>{});await holDa();blatt.k=null;mal();}),
   hilft:()=>{um(L(offen.n).hilft,offen.id);sp();document.querySelector('[data-a=hilft]').setAttribute('aria-pressed',L(offen.n).hilft.includes(offen.id));},
@@ -215,7 +250,7 @@ const A={
   zu:()=>{const g=L(offen.n),neu=!g.fertig;g.fertig??=heute();g.pos=null;sp();zeig(neu?'heute':'verlauf');},
   wieder:()=>{const n=offen.n;delete L(n).fertig;vorziehen(n);},
   neutag:d=>{const n=+d.n;frage(`Tag ${n} neu anfangen?`,`Haken, Zeiten, Tempo und Notizen von Tag ${n} werden gelöscht. Alle anderen Tage bleiben.`,'Neu anfangen',()=>{stopp();halt=null;delete S.log[n];vorziehen(n);});},
-  null:()=>{const z=Object.values(S.log).filter(g=>g.fertig).length;frage('Alles zurücksetzen?',`${z===1?'1 abgeschlossener Tag':z+' abgeschlossene Tage'} und alle übrigen Einträge werden gelöscht. Das geht nur mit einer Sicherung rückgängig. Die Noten bleiben.`,'Zurücksetzen',()=>{stopp();halt=null;const t=S.ton;S=NEU();S.ton=t;sp();zeig('heute');});},
+  null:()=>{const z=Object.values(S.log).filter(g=>g.fertig).length;frage('Alles zurücksetzen?',`${z===1?'1 abgeschlossener Tag':z+' abgeschlossene Tage'} und alle übrigen Einträge werden gelöscht. Das geht nur mit einer Sicherung rückgängig. Die Noten bleiben.`,'Zurücksetzen',()=>{stopp();halt=null;const {ton,hz,stimmAus}=S;S=Object.assign(NEU(),{ton,hz,stimmAus});sp();zeig('heute');});},
   raus, kopie, rein:()=>rein($('#txt').value), ton:()=>{S.ton=!S.ton;sp();mal();}
 };
 function vorziehen(n){const j=naechster();if(j!==n){S.folge=S.folge.filter(x=>x!==n);S.folge.splice(S.folge.indexOf(j),0,n);}sp();zeig('heute');}
@@ -225,7 +260,7 @@ document.addEventListener('input',e=>{const i=e.target.id;if(i==='tp')tempo();el
 document.addEventListener('change',e=>{if(e.target.id==='pdfs'&&e.target.files.length)einlesen(e.target.files);if(e.target.id==='dat'&&e.target.files[0])e.target.files[0].text().then(rein);});
 document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||dlg.open)return;const d={ArrowRight:1,PageDown:1,ArrowDown:1,ArrowLeft:-1,PageUp:-1,ArrowUp:-1}[e.key];if(d&&/Left|Right|Page/.test(e.key)&&blaettern(d))e.preventDefault();else if(d&&blatt.bis>blatt.von&&innerHeight>innerWidth&&blaettern(d))e.preventDefault();});
 let rz=null; addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{const k=sicht==='ueben'?offen.n:sicht==='lesen'?'taeglich':null;if(k!==null&&da.has(k))zeichne(k,blatt.s);},200);});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(sicht==='heute')mal();if(lauf&&!lock)navigator.wakeLock?.request('screen').then(l=>lock=l).catch(()=>{});}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)mikAus();else{if(sicht==='ueben'){stimmZeig(null);if(lauf)mikAn();}if(sicht==='heute')mal();if(lauf&&!lock)navigator.wakeLock?.request('screen').then(l=>lock=l).catch(()=>{});}});
 // Neustart mitten in einer Uebung: Zeit bis zum Schliessen zaehlt hoechstens bis zum Uebungsende, dann Pause
 if(S.lauf&&T(S.lauf.n)){const {n,id,seit}=S.lauf,u=T(n).ue.find(x=>x.id===id);delete S.lauf;if(u&&!S.log[n]?.fertig){const g=L(n),alt0=g.zeit[id]||0;g.zeit[id]=Math.round(Math.max(alt0,Math.min(mi(n,u)*60||0,alt0+(Date.now()-seit)/1000)));g.pos=id;}sp();}
 holDa().then(()=>mal());
