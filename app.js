@@ -18,7 +18,7 @@ const alt=s=>Math.round((new Date(heute()+'T12:00')-new Date(s+'T12:00'))/864e5)
 // ---------- Plan ----------
 const P=n=>PLAN.find(t=>t.n===n), src=n=>S.log[n]?.ersatz??n;
 // T: Uebetag. 'w2026-12-30' = Warmspielen am Diensttag. ersatz = derselbe Tag mit tieferem Startton, q = Tag, aus dessen PDF die Noten kommen
-const T=n=>{ if(typeof n==='string') return n[0]==='w'?warm(n):undefined; const t=P(n),e=t&&P(S.log[n]?.ersatz); return e?{...t,start:e.start,pdf:e.pdf,kern:e.kern,ue:e.ue.map(u=>({...u,q:e.n}))}:t; };
+const T=n=>{ if(typeof n==='string') return n[0]==='w'?warm(n):undefined; const t=P(n),e=t&&P(S.log[n]?.ersatz); return e?{...t,start:e.start,pdf:e.pdf,kern:e.kern,ue:e.ue.map(u=>({...u,q:u.q??e.n}))}:t; };
 const warm=n=>{const q=+n.slice(-2)%2?10:20,u=P(q).ue[0];return {n,art:'warm',kern:[u.t],pdf:P(q).pdf,ue:[{...u,min:10,k:10,q}]};};
 const pk=(n,id)=>T(n).ue.find(u=>u.id===id)?.q??n;
 // jede vierte Woche (6 Uebetage) ist Entlastung: Kurzfassung. Uebungen, die sonst nie drankaemen, bleiben dabei
@@ -40,8 +40,9 @@ const eins=b=>`${NW[b[0]]||b[0]} = ${b[1]}`;
 // Durchgang: Uebungen mit u.teile haben je Teil ein eigenes Tempo, gespeichert unter id, id#2, id#3
 const teil=(n,u)=>u.teile?Math.min(G(n).teil?.[u.id]||0,u.teile.length-1):0;
 const tkey=(id,i)=>i?id+'#'+(i+1):id;
-const tk=()=>tkey(offen.id,teil(offen.n,T(offen.n).ue.find(u=>u.id===offen.id)));
-const bpm=u=>u.teile?'':u.bpm.map(b=>`${NW[b[0]]||b[0]} = ${b[1]}`).join(' · ');
+const tteil=(n,u)=>u.gleich?0:teil(n,u); // u.gleich: Griffe beim Stabilizer, ein Tempo fuer alle
+const tk=()=>tkey(offen.id,tteil(offen.n,T(offen.n).ue.find(u=>u.id===offen.id)));
+const bpm=u=>u.teile&&!u.gleich?'':u.bpm.map(b=>`${NW[b[0]]||b[0]} = ${b[1]}`).join(' · ');
 const TOENE=[]; for(const [o,z] of [[2,"''"],[3,"'''"],[4,"''''"]]) for(const k of ['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B']) TOENE.push(k+z);
 const HT=TOENE.slice(4,33); // E'' bis Ab''''
 const fs=(n,seite)=>`forscore://open?path=${encodeURIComponent(P(n).pdf+'.pdf')}${seite?'&page='+seite:''}`;
@@ -112,7 +113,7 @@ function profil(){
 const anteile=g=>{const z=[0,0,0];for(const x of Object.values(g.stimm||{}))x.forEach((v,i)=>z[i]+=v);const s=z[0]+z[1]+z[2];if(s<1)return null;const p=z.map(v=>v/s*100),o=p.map(Math.floor);[0,1,2].sort((a,b)=>(p[b]-o[b])-(p[a]-o[a])).slice(0,100-o[0]-o[1]-o[2]).forEach(i=>o[i]++);return {p:o,s};};
 const stimmBalken=g=>{const a=anteile(g);return a?`<div class="sb" role="img" aria-label="Grün ${a.p[0]}, gelb ${a.p[1]}, rot ${a.p[2]} Prozent">${['gruen','gelb','rot'].map((k,i)=>a.p[i]?`<i class="${k}" style="flex:${a.p[i]} 1 0"></i>`:'').join('')}</div><div class="sp"><span><b>${a.p[0]} %</b> grün</span><span><b>${a.p[1]} %</b> gelb</span><span><b>${a.p[2]} %</b> rot</span></div>`:'';};
 const hzWahl=()=>`<div class="z"><button class="l" data-a="hz" data-d="-1" aria-label="1 Hz tiefer" ${S.hz<=STIMM.von?'disabled':''}>−</button><b style="min-width:74px;text-align:center">${S.hz} Hz</b><button class="l" data-a="hz" data-d="1" aria-label="1 Hz höher" ${S.hz>=STIMM.bis?'disabled':''}>+</button><button class="l" data-a="stimmweg">${S.stimmAus?'Einblenden':'Ausblenden'}</button></div>`;
-const vorgabe=()=>{const u=offen&&T(offen.n)?.ue.find(x=>x.id===offen.id);return parseInt((u?.bpm[teil(offen.n,u)]?.[1]||'60').replace(/^\D+/,''))||60;};
+const vorgabe=()=>{const u=offen&&T(offen.n)?.ue.find(x=>x.id===offen.id);return parseInt((u?.bpm[tteil(offen.n,u)]?.[1]||'60').replace(/^\D+/,''))||60;};
 // ---------- Noten: PDFs liegen nur auf dem Geraet (IndexedDB) ----------
 const DB=new Promise((ok,nein)=>{try{const q=indexedDB.open('reinhardt-noten',1);q.onupgradeneeded=()=>q.result.createObjectStore('pdf');q.onsuccess=()=>ok(q.result);q.onerror=()=>nein(q.error);}catch(e){nein(e);}}); DB.catch(()=>{});
 const db=async(art,fn)=>{const d=await DB;return new Promise((ok,nein)=>{const t=d.transaction('pdf',art),q=fn(t.objectStore('pdf'));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>nein(t.error);});};
@@ -204,6 +205,7 @@ function seite(k,von,bis,s){ Object.assign(blatt,{von,bis,s:Math.max(von,Math.mi
 const blattK=()=>sicht==='ueben'?pk(offen.n,offen.id):sicht==='lesen'?'taeglich':null;
 const blaettern=d=>{const k=blattK(); if(k===null||!da.has(k)) return false; const z=blatt.s+d; if(z<blatt.von||z>blatt.bis) return true; seite(k,blatt.von,blatt.bis,z); scrollTo(0,0); return true;};
 const notenfeld=()=>`<div class="bf"><div id="blatt" class="leer"></div><p class="g" id="bm"></p></div>`;
+function vorton(){ if(!S.ton||!ac) return; stumm=performance.now()/1000+.6; try{const o=ac.createOscillator(),g=ac.createGain(),a=ac.currentTime;o.frequency.value=440;g.gain.setValueAtTime(.0001,a);g.gain.exponentialRampToValueAtTime(.1,a+.03);g.gain.exponentialRampToValueAtTime(.0001,a+.4);o.connect(g).connect(ac.destination);o.start(a);o.stop(a+.42);}catch(e){} }
 function pling(z){ stumm=performance.now()/1000+z*.35+.5; if(!S.ton||!ac) return; try{[0,.35,.7].slice(0,z).forEach(t=>{const o=ac.createOscillator(),g=ac.createGain(),a=ac.currentTime+t;o.frequency.value=660;g.gain.setValueAtTime(.0001,a);g.gain.exponentialRampToValueAtTime(.25,a+.02);g.gain.exponentialRampToValueAtTime(.0001,a+.3);o.connect(g).connect(ac.destination);o.start(a);o.stop(a+.32);});}catch(e){} }
 const mmss=s=>{const v=s<0?'+':'';s=Math.abs(v?Math.floor(s):Math.ceil(s));return v+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
 // ---------- Ansichten ----------
@@ -218,11 +220,13 @@ function mal(){
 function kopf(n){const t=T(n);return `<div class="kopf"><h1>Tag ${n}</h1><div>${t.art} · ${esc(t.buch)}${t.start?`<br>Startton ${esc(t.start)}`:''}</div></div>`;}
 function leiste(n,akt){return `<div class="leiste" aria-hidden="true">${ue(n).map(u=>`<i class="${G(n).ok.includes(u.id)?'f':u.id===akt?'a':''}" style="flex:${mi(n,u)} 1 0"></i>`).join('')}</div>`;}
 const weiter=n=>{const l=ue(n),p=l.find(u=>u.id===G(n).pos);return p&&!G(n).ok.includes(p.id)?p:l.find(u=>!G(n).ok.includes(u.id));};
+function vTaeglich(g){ return `<h2>Jeden Tag, ohne Trompete</h2><div class="z">${EXTRA.map(x=>`<button class="l" role="checkbox" data-a="extra" data-x="${x}" aria-checked="${g.extra.includes(x)}">${x}</button>`).join('')}</div><p class="g" style="margin-top:10px">Auch an Diensttagen und am freien Tag. Am Anfang höchstens 4 Minuten je Übung.</p>`+(da.has('taeglich')?'<div class="z"><button class="l" data-a="lesen" data-n="2">Anleitung ohne Trompete</button><button class="l" data-a="lesen" data-n="3">35 Punkte lesen</button></div>':'<p class="g">Anleitungen stehen im PDF „Täglich“.</p>'); }
 function vDienst(d){
   const n='w'+heute(), g=G(n), t=T(n), u=t.ue[0], j=naechster();
   return `<div class="kopf"><h1>${d.art==='Probe'?'Probentag':'Konzerttag'}</h1><div>nur warmspielen</div></div>${da.has(u.q)?'':`<div class="hin"><p>Die Noten zum Warmspielen stehen im PDF von Tag ${u.q}. Es ist noch nicht in der App.</p><button data-a="s" data-s="noten">Noten einlesen</button></div>`}
   <p><b>${esc(u.t)}</b>, etwa 10 Minuten. Spiel nur so viel davon, bis es sich gut anfühlt, dann hör auf. Nichts forcieren.</p><p>${d.art==='Probe'?'':'Willst du heute noch mehr üben, dann mindestens 3 Stunden vor dem Konzert. '}${j?`Tag ${j} wartet, bis du wieder übst.`:''}</p>
   <div class="z" style="margin:16px 0 24px"><button class="v" data-a="warm">${g.ende?'Noch einmal warmspielen':g.zeit[u.id]?'Weiter warmspielen':'Warmspielen'}</button>${g.ende?'<span>✓ warmgespielt</span>':''}</div>
+  ${vTaeglich(g)}
   <h2>Heute Dienst</h2><div class="z">${['Probe','Konzert','schweres Konzert'].map(x=>`<button class="l" data-a="dienst" data-x="${x}" aria-pressed="${d.art===x}">${x[0].toUpperCase()+x.slice(1)}</button>`).join('')}</div>
   <div class="z" style="margin-top:22px">${j?`<button class="l" data-a="trotz">Trotzdem Tag ${j} üben</button>`:''}<button class="l" data-a="dienstweg">Doch kein Dienst</button></div>`;
 }
@@ -244,9 +248,7 @@ function vHeute(){
   leiste(n,w?.id)+
   `<div class="z" style="margin:14px 0 20px">${w?`<button class="v" data-a="ueben" data-id="${esc(w.id)}">${angef?'Weiter':'Anfangen'}: ${esc(w.t)}</button>`:`<button class="v" data-a="eintrag" data-n="${n}">Tag ${n} abschließen</button>`}<a class="k" href="${fs(src(n))}">Noten in forScore</a>${angef?`<button class="l" data-a="neutag" data-n="${n}">Tag neu anfangen</button>`:''}</div>`+
   `<ul>${l.map(u=>zeile(n,u,w)).join('')}</ul>`+(l.some(istBallade)&&wocheOhne()?'<p class="g" style="margin-top:10px">Diese Woche gibt es noch keine Aufnahme. Bei der Ballade steht oben der Knopf „Aufnehmen“.</p>':'')+
-  `<h2>Außerdem, ohne Trompete</h2><div class="z">${EXTRA.map(x=>`<button class="l" role="checkbox" data-a="extra" data-x="${x}" aria-checked="${g.extra.includes(x)}">${x}</button>`).join('')}</div>`+
-  `<p class="g" style="margin-top:10px">Schwerpunkt heute: Punkt ${T(n).sp[0]}, ${esc(T(n).sp[1])}. ${da.has('taeglich')?'':'Anleitungen stehen im PDF „Täglich“.'}</p>`+
-  (da.has('taeglich')?'<div class="z"><button class="l" data-a="lesen" data-n="2">Anleitung ohne Trompete</button><button class="l" data-a="lesen" data-n="3">35 Punkte lesen</button></div>':'')+
+  vTaeglich(g)+`<p class="g" style="margin-top:10px">Schwerpunkt heute: Punkt ${T(n).sp[0]}, ${esc(T(n).sp[1])}.</p>`+
   `<h2>Heute Dienst?</h2><div class="z">${['Probe','Konzert','schweres Konzert'].map(x=>`<button class="l" data-a="dienst" data-x="${x}" aria-pressed="${dh?.art===x}">${x[0].toUpperCase()+x.slice(1)}</button>`).join('')}</div>`+
   (w&&angef?`<h2>Früher aufhören</h2><p class="g">Der Stand bleibt gespeichert, du machst beim nächsten Mal hier weiter. Oder du schließt den Tag trotzdem ab:</p><button class="l" data-a="eintrag" data-n="${n}">Tag ${n} abschließen</button>`:'')+
   (sich?`<div class="hin"><p>${S.gesichert?`Letzte Sicherung am ${dt(S.gesichert)}.`:'Deine Einträge sind noch nicht gesichert.'}</p><button data-a="s" data-s="sichern">Jetzt sichern</button></div>`:'');
@@ -259,17 +261,17 @@ function vUeben(){
    <div class="z">
    ${S.stimmAus?'':`<button id="sg" data-a="stimm" aria-label="Stimmgerät, ${S.hz} Hz"><b id="sgn"></b>${sgSkala()}<i class="n" id="sn" hidden></i><span id="sx"></span><small>${S.hz}</small></button>`}
    ${S.stimmAus?`<button class="l" data-a="stimmweg" aria-label="Stimmgerät einblenden">Stimmgerät</button>`:''}<div class="uz"><b id="uhr" role="timer"></b><small id="ut"></small></div>
-   <button id="ss" class="v" data-a="ss"><span id="st"></span><small id="sk"></small></button><button id="ha" class="l" data-a="halt">Pause</button><button id="me" class="l" data-a="metro" aria-pressed="${metroSoll()}">Metronom</button><button class="l" data-a="fertig">Erledigt</button></div>${u.teile?`<div class="tl" role="group" aria-label="Durchgang">${u.teile.map((x,j)=>`<button class="l" data-a="teil" data-j="${j}" aria-pressed="${j===teil(n,u)}"><b>${j+1} ${esc(x)}</b><small>${esc(eins(u.bpm[j]))}</small></button>`).join('')}</div>`:''}<div class="um"><i id="um"></i></div></div>
+   <button id="ss" class="v" data-a="ss"><span id="st"></span><small id="sk"></small></button><button id="ha" class="l" data-a="halt">Pause</button><button id="me" class="l" data-a="metro" aria-pressed="${metroSoll()}">Metronom</button><button class="l" data-a="fertig">Erledigt</button></div>${u.teile&&!(u.gleich&&g.kurz)?`<div class="tl" role="group" aria-label="Durchgang">${u.teile.map((x,j)=>`<button class="l" data-a="teil" data-j="${j}" aria-pressed="${j===teil(n,u)}">${u.gleich?`<b>${esc(x)}</b>`:`<b>${j+1} ${esc(x)}</b><small>${esc(eins(u.bpm[j]))}</small>`}</button>`).join('')}</div>`:''}<div class="um"><i id="um"></i></div></div>
   ${z?`<p class="zu">Letztes Mal: ${z}</p>`:''}
   ${hat?notenfeld()+(u.e>u.s?`<div class="z bl"><button class="l" id="bz" data-a="bl" data-d="-1">Zurück blättern</button><span id="sz"></span><button class="l" id="bv" data-a="bl" data-d="1">Weiter blättern</button></div>`:''):`<div class="hin"><p>Die Noten für Tag ${q} sind noch nicht in der App. ${esc(u.buch)}, im Tages-PDF Seite ${u.s}.</p><div class="z"><button data-a="s" data-s="noten">Noten einlesen</button><a class="k" href="${fs(q,u.s)}">In forScore öffnen</a></div></div>`}
-  <div class="unten"><div class="feld"><label for="tp">Dein Tempo heute, auch für das Metronom</label><div class="z"><button class="l" data-a="tm" data-d="-2" aria-label="2 langsamer">−2</button><input id="tp" inputmode="numeric" maxlength="3" style="width:96px;text-align:center" value="${esc(g.tempo[tkey(id,teil(n,u))]||'')}" placeholder="${vorgabe()}"><button class="l" data-a="tm" data-d="2" aria-label="2 schneller">+2</button></div></div>
+  <div class="unten"><div class="feld"><label for="tp">Dein Tempo heute, auch für das Metronom</label><div class="z"><button class="l" data-a="tm" data-d="-2" aria-label="2 langsamer">−2</button><input id="tp" inputmode="numeric" maxlength="3" style="width:96px;text-align:center" value="${esc(g.tempo[tkey(id,tteil(n,u))]||'')}" placeholder="${vorgabe()}"><button class="l" data-a="tm" data-d="2" aria-label="2 schneller">+2</button></div></div>
   <div class="feld"><label for="merk">Bis hierher ohne Kraft</label><input id="merk" maxlength="80" placeholder="zum Beispiel: Zeile 5, E'''" value="${esc(g.merk?.[id]||'')}"></div>
   <div class="feld" id="hz"><span>Stimmgerät</span>${hzWahl()}</div>
   <div class="feld"><div class="z"><button class="l" data-a="hilft" aria-pressed="${g.hilft.includes(id)}">Hilft mir</button>${hat?`<a class="k" href="${fs(q,u.s)}" style="border-color:var(--li)">In forScore öffnen</a>`:''}<span class="g">${esc(u.buch)}</span></div></div>
   <div class="z" style="justify-content:space-between"><button class="l" data-a="geh" data-d="-1" ${i?'':'disabled'}>Vorige Übung</button><span class="g">Übung ${i+1} von ${l.length}</span><button class="l" data-a="geh" data-d="1" ${i<l.length-1?'':'disabled'}>Nächste Übung</button></div></div>`;
 }
 function letztes(n,t){ // letzter Eintrag zu derselben Uebung an einem anderen Tag
-  const v=Object.entries(S.log).filter(([k])=>+k!==n&&T(+k)).flatMap(([k,x])=>T(+k).ue.filter(u=>u.t===t).map(u=>[x.fertig||x.begonnen,x.merk?.[u.id],u.teile?u.teile.map((a,j)=>x.tempo?.[tkey(u.id,j)]&&a+' '+x.tempo[tkey(u.id,j)]).filter(Boolean).join(', '):x.tempo?.[u.id]]).filter(y=>y[1]||y[2])).sort((a,b)=>a[0]<b[0]?1:-1)[0];
+  const v=Object.entries(S.log).filter(([k])=>+k!==n&&T(+k)).flatMap(([k,x])=>T(+k).ue.filter(u=>u.t===t).map(u=>[x.fertig||x.begonnen,x.merk?.[u.id],u.teile&&!u.gleich?u.teile.map((a,j)=>x.tempo?.[tkey(u.id,j)]&&a+' '+x.tempo[tkey(u.id,j)]).filter(Boolean).join(', '):x.tempo?.[u.id]]).filter(y=>y[1]||y[2])).sort((a,b)=>a[0]<b[0]?1:-1)[0];
   return v?[v[1]&&'bis '+esc(v[1]),v[2]&&'Tempo '+esc(v[2])].filter(Boolean).join(' · '):'';
 }
 function uhr(){
@@ -277,10 +279,11 @@ function uhr(){
   $('#uhr').textContent=z?mmss(r):'lesen'; $('#um').style.width=(z?Math.min(100,s/z*100):0)+'%';
   const ruhe=art==='ruhe', rest=ruhe?((lauf||halt).ziel||0)-ph:0;
   const an=ruhe&&!!lauf, tx=!lauf?(s?'Weiter':'Start'):an?'Ausruhen '+mmss(Math.max(0,rest)):'Ausruhen';
-  if($('#st').textContent!==tx) $('#st').textContent=tx; $('#sk').textContent=an?'antippen: gleich spielen':''; $('#ss').classList.toggle('r',an); $('#ss').style.setProperty('--w',an&&lauf.ziel?Math.max(0,rest/lauf.ziel*100)+'%':'0%'); $('#ha').disabled=!lauf;
+  if($('#st').textContent!==tx) $('#st').textContent=tx; $('#sk').textContent=an?(rest<=5?'gleich geht es weiter':'antippen: gleich spielen'):''; $('#ss').classList.toggle('r',an); $('#ss').style.setProperty('--w',an&&lauf.ziel?Math.max(0,rest/lauf.ziel*100)+'%':'0%'); $('#ha').disabled=!lauf;
   $('#ut').textContent=!art?(s?'angehalten':(z?'mit Pausen':'in den Pausen')):ruhe?(lauf?'Ansatz ruht':'angehalten'):`gespielt ${mmss(Math.floor(ph))}`;
   { const b=$('#rk'); if(b&&Date.now()>rekHalt){const ab=rek?.ab,x=rek?ab?'Stopp '+mmss((Date.now()-ab)/1000):'…':'Aufnehmen';if(b.textContent!==x)b.textContent=x;b.classList.toggle('an',!!rek);if(ab&&Date.now()-ab>6e5)rekAus();} }
   metroFolgt(); $('#ub').classList.toggle('ruht',ruhe&&!!lauf&&rest>0);
+  if(lauf&&ruhe&&!lauf.w&&rest<=5&&lauf.ziel>=10){lauf.w=1;if(rest>2)vorton();} // Vorwarnung
   if(lauf&&ruhe&&rest<=0){if(rest>-3)pling(1);start(n,id,'spiel',-rest);uhr();return;} // nach der Ruhezeit von selbst weiter
   if(lauf&&z&&r<=0&&!lauf.p){lauf.p=1;if(r>-3)pling(3);}
 }
@@ -359,7 +362,7 @@ const um=(a,x)=>{const i=a.indexOf(x);i<0?a.push(x):a.splice(i,1);};
 function auf(n,id){ rekAus(); stopp(); halt=null; metroAus(); L(n).pos=id; sp(); zeig('ueben',{n,id}); }
 const A={
   s:d=>{stopp();zeig(d.s);}, ueben:d=>auf(naechster(),d.id), eintrag:d=>{stopp();zeig('eintrag',{n:+d.n});},
-  haken:d=>{um(L(naechster()).ok,d.id);sp();mal();}, extra:d=>{um(L(naechster()).extra,d.x);sp();mal();},
+  haken:d=>{um(L(naechster()).ok,d.id);sp();mal();}, extra:d=>{const h=S.dienst.find(x=>x.d===heute());um(L(h&&!h.trotz?'w'+heute():naechster()).extra,d.x);sp();mal();},
   lang:d=>{const g=L(naechster());g.kurz=d.k==='1';sp();mal();},
   dienst:d=>{const h=S.dienst.find(x=>x.d===heute());if(h)h.art=d.x;else S.dienst.push({d:heute(),art:d.x});sp();mal();scrollTo(0,0);},
   dienstweg:()=>{S.dienst=S.dienst.filter(x=>x.d!==heute());sp();mal();},
