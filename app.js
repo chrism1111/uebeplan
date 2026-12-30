@@ -55,7 +55,9 @@ function stopp(){ stimmMerk(); if(!lauf) return; const l=lauf; halt={art:l.art,v
 // ---------- Metronom ----------
 let metro=null; // laeuft von selbst in den Spielphasen, der Knopf schaltet es je Uebung ab
 const metroSoll=()=>{const {n,id}=offen,x=G(n).still?.[id];return x===undefined?!!(T(n).ue.find(u=>u.id===id).bpm.length||G(n).tempo[id]):!x;};
-function metroAn(){ ton(); if(!ac||metro) return; let t=ac.currentTime+.08; const takt=()=>{const v=Math.max(20,Math.min(300,+($('#tp')?.value||0)||vorgabe())); if(t<ac.currentTime)t=ac.currentTime+.05; while(t<ac.currentTime+.2){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=STIMM.klick;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.8,t+.002);g.gain.exponentialRampToValueAtTime(.0001,t+.05);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.06);t+=60/v;}}; takt(); metro=setInterval(takt,50); }
+// weich an- und ausgeblendet (4/20/30 ms), damit nichts vom Klick in den Messbereich streut
+const KLICK=Float32Array.from({length:400},(_,i)=>{const t=i/399*54;return .95*(t<4?.5-.5*Math.cos(Math.PI*t/4):t<24?1:.5+.5*Math.cos(Math.PI*(t-24)/30));});
+function metroAn(){ ton(); if(!ac||metro) return; let t=ac.currentTime+.08; const takt=()=>{const v=Math.max(20,Math.min(300,+($('#tp')?.value||0)||vorgabe())); if(t<ac.currentTime)t=ac.currentTime+.05; while(t<ac.currentTime+.2){const o=ac.createOscillator(),g=ac.createGain();o.type='square';o.frequency.value=STIMM.klick;g.gain.value=0;g.gain.setValueCurveAtTime(KLICK,t,.054);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.08);t+=60/v;}}; takt(); metro=setInterval(takt,50); }
 function metroAus(){ clearInterval(metro); metro=null; }
 function metroFolgt(){ const an=sicht==='ueben'&&lauf?.art==='spiel'&&!rek&&metroSoll(); if(an&&!metro) metroAn(); else if(!an&&metro) metroAus(); }
 // ---------- Stimmgeraet: hoert nur zu, waehrend geuebt wird. Aufgenommen wird nur auf Knopfdruck (Aufnahmen). ----------
@@ -63,10 +65,14 @@ let mik=null, mikStand='aus', stumm=0; // mik {strom,quelle,an,uhr,wert}
 const hoert=()=>sicht==='test'||sicht==='ueben'&&!S.stimmAus, MIK={audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}};
 // iPadOS merkt sich die Erlaubnis in Home-Bildschirm-Apps nicht. Deshalb bleibt der einmal erlaubte Strom
 // stumm offen (vorrat), statt bei jeder Uebung neu zu fragen. Ganz zu: Stimmgeraet ausgeblendet oder App beendet.
-let vorrat=null;
+let vorrat=null, fragt=null;
 const spur=()=>vorrat?.getAudioTracks()[0];
-async function stromHolen(){ if(spur()?.readyState!=='live') vorrat=await navigator.mediaDevices.getUserMedia(MIK); spur().enabled=true; return vorrat; }
-function stromWeg(){ vorrat?.getTracks().forEach(t=>t.stop()); vorrat=null; }
+async function stromHolen(){ if(spur()?.readyState!=='live') vorrat=await (fragt??=navigator.mediaDevices.getUserMedia(MIK).finally(()=>fragt=null)); spur().enabled=true; return vorrat; }
+function stromWeg(){ vorrat?.getTracks().forEach(t=>t.stop()); vorrat=null; tonArt(); }
+// iPadOS spielt bei offenem Mikrofon leiser. Von Anfang an dieselbe Tonart, damit die Lautstaerke nicht mittendrin springt.
+function tonArt(){ try{if(navigator.audioSession)navigator.audioSession.type=S.stimmAus?'auto':'play-and-record';}catch(e){} }
+// Gleich beim Oeffnen fragen, nicht erst in der Uebung
+async function mikFrage(){ tonArt(); if(S.stimmAus||!navigator.mediaDevices?.getUserMedia) return; try{await stromHolen();if(S.stimmAus)stromWeg();else if(!mik&&!hoert())spur().enabled=false;}catch(e){if(e.name==='NotAllowedError')mikStand='verboten';} }
 async function mikAn(){
   if(mik||mikStand==='wartet'||!hoert()) return; ton();
   if(!ac||!navigator.mediaDevices?.getUserMedia){mikStand='fehlt';stimmZeig(null);return;}
@@ -74,7 +80,8 @@ async function mikAn(){
   try{ const strom=await stromHolen();
     if(!hoert()||document.hidden){if(S.stimmAus&&sicht!=='test')stromWeg();else spur().enabled=false;mikStand='aus';return;}
     const quelle=ac.createMediaStreamSource(strom), an=ac.createAnalyser(); an.fftSize=4096; let k=quelle;
-    for(const q of [.51,.6,.9,2.56]){const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=STIMM.filter;f.Q.value=20*Math.log10(q);k.connect(f);k=f;} k.connect(an);
+    for(const q of [.51,.6,.9,2.56]){const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=STIMM.filter;f.Q.value=20*Math.log10(q);k.connect(f);k=f;}
+    for(let i=0;i<2;i++){const f=ac.createBiquadFilter();f.type='notch';f.frequency.value=STIMM.klick;f.Q.value=2;k.connect(f);k=f;} k.connect(an); // Sperre genau auf dem Klick
     const x=new Float32Array(4096), wert=new Stimmung(), zeiger=new Anzeige(); mik={strom,quelle,an,wert}; mikStand='an'; strom.getTracks()[0].onended=()=>{mikAus();vorrat=null;stimmZeig(null);};
     setTimeout(()=>{if(mik?.strom===strom&&spur()?.muted&&!document.hidden&&!rek){mikAus();stromWeg();mikAn();}},2500); // nach App-Wechsel stumm geblieben: neu holen
     mik.uhr=setInterval(()=>{ if(!hoert()) return; an.getFloatTimeDomainData(x); const t=performance.now()/1000, e=wert.mess(t,tonhoehe(x,ac.sampleRate),S.hz); if(sicht==='test'){testMess(e,t);return;} if(!offen) return; stimmZeig(zeiger.mess(t,e.cent,e.note));
@@ -364,7 +371,7 @@ const A={
   tm:d=>{const e=$('#tp'),v=parseInt(e.value)||vorgabe();e.value=Math.max(20,Math.min(300,v+ +d.d));tempo();},
   halt:()=>{rekAus();stopp();uhr();}, metro:()=>{const {n,id}=offen,an=!metroSoll();(L(n).still??={})[id]=!an;sp();$('#me').setAttribute('aria-pressed',an);metroFolgt();},
   stimm:()=>{if(mikStand!=='an'){mikAn();return;}frageHz();}, hz:d=>{S.hz=Math.max(STIMM.von,Math.min(STIMM.bis,S.hz+ +d.d));sp();hzNeu();},
-  stimmweg:()=>{S.stimmAus=!S.stimmAus;if(S.stimmAus){mikAus();stromWeg();}sp();if(dlg.open)dlg.close();if(sicht==='ueben'){const y=scrollY;mal();scrollTo(0,y);if(!S.stimmAus&&lauf)mikAn();}},
+  stimmweg:()=>{S.stimmAus=!S.stimmAus;if(S.stimmAus){mikAus();stromWeg();}else tonArt();sp();if(dlg.open)dlg.close();if(sicht==='ueben'){const y=scrollY;mal();scrollTo(0,y);if(!S.stimmAus&&lauf)mikAn();}},
   bl:d=>blaettern(+d.d), lesen:d=>zeig('lesen',{s:+d.n}),
   pdfweg:()=>frage('Noten löschen?','Die PDFs werden nur aus der App entfernt. In iCloud bleiben sie, deine Einträge auch.','Löschen',async()=>{await db('readwrite',o=>o.clear()).catch(()=>{});await holDa();blatt.k=null;mal();}),
   hilft:()=>{um(L(offen.n).hilft,offen.id);sp();document.querySelector('[data-a=hilft]').setAttribute('aria-pressed',L(offen.n).hilft.includes(offen.id));},
@@ -385,7 +392,7 @@ let rz=null; addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden){rekAus();if(te?.akt)testStopp();else mikAus();}else{if(sicht==='ueben'){stimmZeig(null);if(lauf)mikAn();}if(sicht==='heute')mal();tipp=Date.now();wach();}});
 // Neustart mitten in einer Uebung: Zeit bis zum Schliessen zaehlt hoechstens bis zum Uebungsende, dann Pause
 if(S.lauf&&T(S.lauf.n)){const {n,id,seit}=S.lauf,u=T(n).ue.find(x=>x.id===id);delete S.lauf;if(u&&!S.log[n]?.fertig){const g=L(n),alt0=g.zeit[id]||0;g.zeit[id]=Math.round(Math.max(alt0,Math.min(mi(n,u)*60||0,alt0+(Date.now()-seit)/1000)));g.pos=id;}sp();}
-Promise.all([holDa(),holAufn()]).then(()=>mal());
+Promise.all([holDa(),holAufn()]).then(()=>mal()); mikFrage();
 navigator.storage?.persist?.().catch(()=>{});
 if(window.self===window.top&&'serviceWorker' in navigator&&location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
