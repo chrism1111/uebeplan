@@ -111,7 +111,7 @@ function vUeben(){
   return `<div id="ub"><div class="z"><button class="l" data-a="s" data-s="heute" aria-label="Zur Übersicht">Übersicht</button>
    <div class="w ti"><b>${esc(u.t)}</b><small>${[u.tempo,bpm(u)].filter(Boolean).map(esc).join(' · ')}${g.kurz&&u.zus?` · <b>${esc(u.zus)}</b>`:''}</small></div>
    <div class="uz"><b id="uhr" role="timer"></b><small id="ut"></small></div>
-   <button id="ss" class="v" data-a="ss"></button><button id="ha" class="l" data-a="halt">Pause</button><button id="me" class="l" data-a="metro" aria-pressed="${!!metro}">Metronom</button><button class="l" data-a="fertig">Erledigt</button></div><div class="um"><i id="um"></i></div></div>
+   <button id="ss" class="v" data-a="ss"><span id="st"></span><small id="sk"></small></button><button id="ha" class="l" data-a="halt">Pause</button><button id="me" class="l" data-a="metro" aria-pressed="${!!metro}">Metronom</button><button class="l" data-a="fertig">Erledigt</button></div><div class="um"><i id="um"></i></div></div>
   ${z?`<p class="zu">Letztes Mal: ${z}</p>`:''}
   ${hat?notenfeld()+(u.e>u.s?`<div class="z bl"><button class="l" id="bz" data-a="bl" data-d="-1">Zurück blättern</button><span id="sz"></span><button class="l" id="bv" data-a="bl" data-d="1">Weiter blättern</button></div>`:''):`<div class="hin"><p>Die Noten für Tag ${n} sind noch nicht in der App. ${esc(u.buch)}, im Tages-PDF Seite ${u.s}.</p><div class="z"><button data-a="s" data-s="noten">Noten einlesen</button><a class="k" href="${fs(n,u.s)}">In forScore öffnen</a></div></div>`}
   <div class="unten"><div class="feld"><label for="tp">Dein Tempo heute, auch für das Metronom</label><div class="z"><button class="l" data-a="tm" data-d="-2" aria-label="2 langsamer">−2</button><input id="tp" inputmode="numeric" maxlength="3" style="width:96px;text-align:center" value="${esc(g.tempo[id]||'')}" placeholder="${vorgabe()}"><button class="l" data-a="tm" data-d="2" aria-label="2 schneller">+2</button></div></div>
@@ -127,10 +127,11 @@ function uhr(){
   if(sicht!=='ueben') return; const {n,id}=offen,u=ue(n).find(x=>x.id===id),z=mi(n,u)*60,s=sek(n,id),r=z-s,ph=phase(),art=lauf?.art||halt?.art;
   $('#uhr').textContent=z?mmss(r):'lesen'; $('#um').style.width=(z?Math.min(100,s/z*100):0)+'%';
   const ruhe=art==='ruhe', rest=ruhe?((lauf||halt).ziel||0)-ph:0;
-  $('#ss').textContent=!lauf?(s?'Weiter':'Start'):ruhe?'Spielen':'Ausruhen'; $('#ha').disabled=!lauf;
-  $('#ut').textContent=!art?(s?'angehalten':(z?`${mi(n,u)} min mit Pausen`:'in den Pausen')):ruhe?(rest>0?`ausruhen, noch ${mmss(rest)}`:'ausgeruht, weiter geht\'s'):`gespielt ${mmss(Math.floor(ph))}`;
+  const an=ruhe&&!!lauf, tx=!lauf?(s?'Weiter':'Start'):an?'Ausruhen '+mmss(Math.max(0,rest)):'Ausruhen';
+  if($('#st').textContent!==tx) $('#st').textContent=tx; $('#sk').textContent=an?'antippen: gleich spielen':''; $('#ss').classList.toggle('r',an); $('#ss').style.setProperty('--w',an&&lauf.ziel?Math.max(0,rest/lauf.ziel*100)+'%':'0%'); $('#ha').disabled=!lauf;
+  $('#ut').textContent=!art?(s?'angehalten':(z?`${mi(n,u)} min mit Pausen`:'in den Pausen')):ruhe?(lauf?'Ansatz ruht':'angehalten'):`gespielt ${mmss(Math.floor(ph))}`;
   $('#ub').classList.toggle('ruht',ruhe&&!!lauf&&rest>0);
-  if(lauf&&ruhe&&rest<=0&&!lauf.r){lauf.r=1;if(rest>-3)pling(1);}
+  if(lauf&&ruhe&&rest<=0){if(rest>-3)pling(1);start(n,id,'spiel',-rest);uhr();return;} // nach der Ruhezeit von selbst weiter
   if(lauf&&z&&r<=0&&!lauf.p){lauf.p=1;if(r>-3)pling(3);}
 }
 function vEintrag(){
