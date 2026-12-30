@@ -51,8 +51,8 @@ async function mikAn(){
     if(S.stimmAus||sicht!=='ueben'||document.hidden){strom.getTracks().forEach(t=>t.stop());mikStand='aus';return;}
     const quelle=ac.createMediaStreamSource(strom), an=ac.createAnalyser(); an.fftSize=4096; let k=quelle;
     for(const q of [.51,.6,.9,2.56]){const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=STIMM.filter;f.Q.value=20*Math.log10(q);k.connect(f);k=f;} k.connect(an);
-    const x=new Float32Array(4096), wert=new Stimmung(); mik={strom,quelle,an,wert}; mikStand='an'; strom.getTracks()[0].onended=()=>{mikAus();stimmZeig(null);};
-    mik.uhr=setInterval(()=>{ if(!offen||sicht!=='ueben') return; an.getFloatTimeDomainData(x); const t=performance.now()/1000, e=wert.mess(t,tonhoehe(x,ac.sampleRate),S.hz); stimmZeig(e.cent,e.note);
+    const x=new Float32Array(4096), wert=new Stimmung(), zeiger=new Anzeige(); mik={strom,quelle,an,wert}; mikStand='an'; strom.getTracks()[0].onended=()=>{mikAus();stimmZeig(null);};
+    mik.uhr=setInterval(()=>{ if(!offen||sicht!=='ueben') return; an.getFloatTimeDomainData(x); const t=performance.now()/1000, e=wert.mess(t,tonhoehe(x,ac.sampleRate),S.hz); stimmZeig(zeiger.mess(t,e.cent,e.note));
       if(e.plus&&lauf?.art==='spiel'&&t>stumm){const g=L(offen.n),z=(g.stimm??={})[offen.id]??=[0,0,0];e.plus.forEach((v,i)=>z[i]=Math.round((z[i]+v)*100)/100);g.neuStimm=1;} },50);
   }catch(e){ mikStand=e.name==='NotAllowedError'?'verboten':'fehlt'; }
   stimmZeig(null);
@@ -61,9 +61,8 @@ function mikAus(){ if(mik){clearInterval(mik.uhr);mik.quelle.disconnect();mik.st
 function stimmMerk(){ for(const g of Object.values(S.log)) if(g.neuStimm){delete g.neuStimm;sp();} }
 const sgPos=c=>61+c*37/STIMM.skala; // links davon steht der Tonname
 const sgSkala=()=>[-STIMM.gelb,-STIMM.gruen,0,STIMM.gruen,STIMM.gelb].map(c=>`<i class="m${c?'':' o'}" style="left:${sgPos(c)}%"></i><em style="left:${sgPos(c)}%">${Math.abs(c)}</em>`).join('');
-let zuletztTon=0;
-function stimmZeig(c,note){ const f=$('#sg'); if(!f) return; const jetzt=performance.now(); if(c===null&&mikStand==='an'&&jetzt-zuletztTon<400) return;
-  if(c===null){f.className='';$('#sn').hidden=true;$('#sm').textContent='';} else {zuletztTon=jetzt;const a=Math.abs(c),nm=tonname(note);if($('#sm').textContent!==nm)$('#sm').textContent=nm;f.className=a<=STIMM.gruen?'gruen':a<=STIMM.gelb?'gelb':'rot';$('#sn').hidden=false;$('#sn').style.left=sgPos(Math.max(-STIMM.skala,Math.min(STIMM.skala,c)))+'%';}
+function stimmZeig(z){ const f=$('#sg'); if(!f) return;
+  if(!z){f.className='';$('#sn').hidden=true;$('#sgn').textContent='';} else {const c=z.cent,nm=tonname(z.note);if($('#sgn').textContent!==nm)$('#sgn').textContent=nm;f.className=['gruen','gelb','rot'][z.farbe];$('#sn').hidden=false;$('#sn').style.left=sgPos(Math.max(-STIMM.skala,Math.min(STIMM.skala,c)))+'%';}
   const tx=mikStand==='an'?'':{aus:'Stimmgerät',wartet:'Mikrofon …',verboten:'Mikrofon gesperrt',fehlt:'kein Mikrofon'}[mikStand]; if($('#sx').textContent!==tx) $('#sx').textContent=tx; }
 const anteile=g=>{const z=[0,0,0];for(const x of Object.values(g.stimm||{}))x.forEach((v,i)=>z[i]+=v);const s=z[0]+z[1]+z[2];if(s<1)return null;const p=z.map(v=>v/s*100),o=p.map(Math.floor);[0,1,2].sort((a,b)=>(p[b]-o[b])-(p[a]-o[a])).slice(0,100-o[0]-o[1]-o[2]).forEach(i=>o[i]++);return {p:o,s};};
 const stimmBalken=g=>{const a=anteile(g);return a?`<div class="sb" role="img" aria-label="Grün ${a.p[0]}, gelb ${a.p[1]}, rot ${a.p[2]} Prozent">${['gruen','gelb','rot'].map((k,i)=>a.p[i]?`<i class="${k}" style="flex:${a.p[i]} 1 0"></i>`:'').join('')}</div><div class="sp"><span><b>${a.p[0]} %</b> grün</span><span><b>${a.p[1]} %</b> gelb</span><span><b>${a.p[2]} %</b> rot</span></div>`:'';};
@@ -89,10 +88,18 @@ function bild(k,s,bw,bh){ // Leinwand der Seite, passend fuer bw x bh
     c.width=vp.width; c.height=vp.height; await p.render({canvasContext:c.getContext('2d'),viewport:vp}).promise; c.id='blatt'; c.style.width=w+'px'; c.setAttribute('role','img'); c.setAttribute('aria-label','Noten, Seite '+s); c.dataset.s=s; return c; });
   b.catch(()=>bilder.delete(id)); bilder.set(id,b); while(bilder.size>5) bilder.delete(bilder.keys().next().value); return b;
 }
+function hebeHervor(b,s){ // stehen mehrere Uebungen auf der Seite, werden die anderen blass
+  const f=b.parentNode; f.querySelectorAll('.blass').forEach(x=>x.remove()); if(sicht!=='ueben') return;
+  const h=b.offsetHeight/100, decke=(a,e,k)=>{const i=document.createElement('i');i.className=k;i.style.cssText=`left:${b.offsetLeft}px;width:${b.offsetWidth}px;top:${b.offsetTop+a*h}px;height:${(e-a)*h}px`;f.append(i);};
+  decke(96.7,100,'blass zu2'); // die Minuten am Seitenfuss gelten nicht mehr, in der App stehen die neuen
+  const l=T(offen.n).ue, y=l.find(u=>u.id===offen.id).y?.[s]; if(!y) return;
+  for(const u of l) if(u.id!==offen.id&&u.y?.[s])decke(...u.y[s],'blass');
+  const ub=$('#ub').offsetHeight, wo=f.offsetTop+b.offsetTop+y[1]*h; if(!offen.da&&wo>innerHeight) scrollTo(0,f.offsetTop+b.offsetTop+y[0]*h-ub-4); offen.da=1;
+}
 async function zeichne(k,s){
   const nr=++blatt.auftrag, c=$('#blatt'); if(!c) return;
   const bw=c.parentNode.clientWidth, bh=innerHeight>innerWidth?innerHeight-c.parentNode.offsetTop-6:0;
-  try{ const b=await bild(k,s,bw,bh); if(nr!==blatt.auftrag||!$('#blatt')) return; $('#blatt').replaceWith(b);
+  try{ const b=await bild(k,s,bw,bh); if(nr!==blatt.auftrag||!$('#blatt')) return; $('#blatt').replaceWith(b); hebeHervor(b,s);
     const d=await doku(k); for(const x of [s+1,s-1]) if(nr===blatt.auftrag&&x>1&&x<=d.numPages) await bild(k,x,bw,bh);
   }catch(e){ if(nr===blatt.auftrag&&$('#bm')){ $('#bm').textContent='Diese Seite lässt sich nicht anzeigen. Lies das PDF unter „Noten“ noch einmal ein.'; blatt.k=null; } }
 }
@@ -123,7 +130,7 @@ function vHeute(){
   (da.has(n)?'':`<div class="hin"><p>Die Noten für Tag ${n} sind noch nicht in der App.</p><button data-a="s" data-s="noten">Noten einlesen</button></div>`)+
   (dh?`<div class="hin"><p><b>Heute: ${esc(dh.art)}.</b> Nur locker warmspielen. Tag ${n} wartet, bis du wieder übst.</p><button class="l" data-a="dienstweg">Eintrag löschen</button></div>`:'')+
   (lt?`<div class="hin"><p>Nach einem schweren Konzert ist ein leichter Tag besser. Du kannst Tag ${lt} vorziehen, Tag ${n} kommt danach. Nimm als Startton G'.</p><button data-a="tausch" data-n="${n}" data-x="${lt}">Tag ${lt} vorziehen</button></div>`:'')+
-  `<div class="z" role="group" aria-label="Länge"><button class="l" data-a="lang" data-k="0" aria-pressed="${!g.kurz}">${T(n).ges} min</button><button class="l" data-a="lang" data-k="1" aria-pressed="${!!g.kurz}">30 min</button><span class="g w">${angef?`Noch ${rest} von ${l.reduce((a,u)=>a+mi(n,u),0)} Minuten`:'Pausen sind eingerechnet'}</span></div>`+
+  `<div class="z" role="group" aria-label="Länge"><button class="l" data-a="lang" data-k="0" aria-pressed="${!g.kurz}">Ganz, ${T(n).ges} min</button><button class="l" data-a="lang" data-k="1" aria-pressed="${!!g.kurz}">Kurz, ${T(n).kges} min</button><span class="g w">${angef?`Noch ${rest} von ${l.reduce((a,u)=>a+mi(n,u),0)} Minuten`:'Pausen sind eingerechnet'}</span></div>`+
   leiste(n,w?.id)+
   `<div class="z" style="margin:14px 0 20px">${w?`<button class="v" data-a="ueben" data-id="${esc(w.id)}">${angef?'Weiter':'Anfangen'}: ${esc(w.t)}</button>`:`<button class="v" data-a="eintrag" data-n="${n}">Tag ${n} abschließen</button>`}<a class="k" href="${fs(n)}">Noten in forScore</a>${S.log[n]?`<button class="l" data-a="neutag" data-n="${n}">Tag neu anfangen</button>`:''}</div>`+
   `<ul>${l.map(u=>zeile(n,u,w)).join('')}</ul>`+
@@ -137,9 +144,10 @@ function vHeute(){
 function zeile(n,u,w){const ok=G(n).ok.includes(u.id);return `<li class="u ${ok?'f':''} ${u===w?'j':''}"><button class="h" role="checkbox" aria-checked="${ok}" aria-label="${esc(u.t)} erledigt" data-a="haken" data-id="${esc(u.id)}"><span>${ok?'✓':''}</span></button><button class="n" data-a="ueben" data-id="${esc(u.id)}"><span><b>${esc(u.t)}</b>${G(n).kurz&&u.zus?`<small>${esc(u.zus)}</small>`:''}</span><span>${mi(n,u)?mi(n,u)+' min':'lesen'}</span></button></li>`;}
 function vUeben(){
   const {n,id}=offen, l=ue(n), i=l.findIndex(u=>u.id===id), u=l[i], g=G(n), z=letztes(n,u.t), hat=da.has(n);
-  return `<div id="ub" class="${S.stimmAus?'':'sg'}"><div class="z"><button class="l" data-a="s" data-s="heute" aria-label="Zur Übersicht">Übersicht</button>
-   <div class="w ti"><b>${esc(u.t)}</b><small>${[u.tempo,bpm(u)].filter(Boolean).map(esc).join(' · ')}${g.kurz&&u.zus?` · <b>${esc(u.zus)}</b>`:''}</small></div>
-   ${S.stimmAus?'':`<button id="sg" data-a="stimm" aria-label="Stimmgerät, ${S.hz} Hz"><b id="sm"></b>${sgSkala()}<i class="n" id="sn" hidden></i><span id="sx"></span><small>${S.hz}</small></button>`}
+  return `<div id="ub" class="${S.stimmAus?'':'sg'}"><div class="kz"><button class="l" data-a="s" data-s="heute" aria-label="Zur Übersicht">Übersicht</button>
+   <div class="w ti"><b>${esc(u.t)}</b><small>${[u.tempo,bpm(u)].filter(Boolean).map(esc).join(' · ')}${g.kurz&&u.zus?` · <b>${esc(u.zus)}</b>`:''}</small></div><span class="nr"><b>${i+1}</b> von ${l.length}</span></div>
+   <div class="z">
+   ${S.stimmAus?'':`<button id="sg" data-a="stimm" aria-label="Stimmgerät, ${S.hz} Hz"><b id="sgn"></b>${sgSkala()}<i class="n" id="sn" hidden></i><span id="sx"></span><small>${S.hz}</small></button>`}
    <div class="uz"><b id="uhr" role="timer"></b><small id="ut"></small></div>
    <button id="ss" class="v" data-a="ss"><span id="st"></span><small id="sk"></small></button><button id="ha" class="l" data-a="halt">Pause</button><button id="me" class="l" data-a="metro" aria-pressed="${metroSoll()}">Metronom</button><button class="l" data-a="fertig">Erledigt</button></div><div class="um"><i id="um"></i></div></div>
   ${z?`<p class="zu">Letztes Mal: ${z}</p>`:''}
@@ -179,9 +187,14 @@ function vPlan(){
   const j=naechster();
   return `<div class="kopf"><h1>Plan</h1><div>Tag 1–${PLAN.length}</div></div><ul>${S.folge.map(n=>{const t=T(n),g=S.log[n];return `<li class="u ${g?.fertig?'f':''} ${n===j?'j':''}"><button class="n" data-a="${g?.fertig?'eintrag':'wahl'}" data-n="${n}"><span><b>Tag ${n} · ${t.art}</b><small>${t.kern.map(esc).join(', ')}</small></span><span>${g?.fertig?'✓ '+dt(g.fertig).slice(0,6):n===j?'als Nächstes':t.ges+' min'}</span></button></li>`;}).join('')}</ul>`;
 }
+function zeitTabelle(){ // geplant gegen gebraucht, nur abgehakte Uebungen mit Timer
+  const z={}; for(const [n,g] of Object.entries(S.log)) if(T(+n)) for(const u of T(+n).ue){const s=g.zeit?.[u.id],p=mi(+n,u); if(s>=30&&p&&g.ok?.includes(u.id)){const x=z[u.t]??={p:0,s:0,z:0};x.p+=p*60;x.s+=s;x.z++;}}
+  const l=Object.entries(z).map(([t,x])=>({t,p:x.p/x.z,s:x.s/x.z,z:x.z})).sort((a,b)=>(b.s-b.p)-(a.s-a.p)); if(!l.length) return '';
+  return `<h2>Zeiten</h2><p class="g">So lange hast du gebraucht, mit Ausruhen. Fett heißt: länger als geplant.</p><table class="zt"><tr><th>Übung</th><th>geplant</th><th>gebraucht</th></tr>${l.slice(0,40).map(x=>`<tr><td>${esc(x.t)}${x.z>1?` <small>${x.z}×</small>`:''}</td><td>${mmss(x.p)}</td><td>${x.s>x.p+20?`<b>${mmss(x.s)}</b>`:mmss(x.s)}</td></tr>`).join('')}</table>`;
+}
 function vVerlauf(){
   const f=Object.entries(S.log).filter(([n,g])=>g.fertig&&T(+n)).map(([n,g])=>({n:+n,g})).sort((a,b)=>a.g.fertig<b.g.fertig?-1:a.g.fertig>b.g.fertig?1:a.n-b.n);
-  if(!f.length) return `<div class="kopf"><h1>Verlauf</h1><div></div></div><p>Noch keine Einträge. Sobald du Tag ${naechster()} abschließt, siehst du hier Höhe, Ansatz und deine Notizen.</p>`;
+  if(!f.length) return `<div class="kopf"><h1>Verlauf</h1><div></div></div><p>Noch keine Einträge. Sobald du Tag ${naechster()} abschließt, siehst du hier Höhe, Ansatz und deine Notizen.</p>`+zeitTabelle();
   const hz={}; for(const x of Object.entries(S.log)) if(T(+x[0])) for(const id of x[1].hilft||[]){const u=T(+x[0]).ue.find(u=>u.id===id);if(u)hz[u.t]=(hz[u.t]||0)+1;}
   const min=Math.round(Object.values(S.log).reduce((a,g)=>a+Object.values(g.zeit||{}).reduce((b,s)=>b+s,0),0)/60), ho=f.filter(x=>HT.includes(x.g.hoch)), best=ho.reduce((a,x)=>HT.indexOf(x.g.hoch)>HT.indexOf(a)?x.g.hoch:a,'');
   return `<div class="kopf"><h1>Verlauf</h1><div>${f.length} von ${PLAN.length} Tagen</div></div><div class="wo"><div><strong>${esc(best||'–')}</strong>höchster lockerer Ton</div><div><strong>${min}</strong>Minuten mit Timer</div><div><strong>${S.dienst.length}</strong>${S.dienst.length===1?'Diensttag':'Diensttage'}</div></div>`+
@@ -189,7 +202,8 @@ function vVerlauf(){
   (f.filter(x=>x.g.ansatz).length>1?`<h2>Ansatz</h2>${kurve(f.filter(x=>x.g.ansatz).map(x=>[x.n,x.g.ansatz]),i=>i,1,5)}`:'')+
   ((st=>st.length?`<h2>Stimmung</h2>${st.length>1?`<p class="g">Anteil der gehaltenen Töne im grünen Bereich, in Prozent</p>${kurve(st.map(x=>[x.n,anteile(x.g).p[0]]),i=>i,0,100)}`:stimmBalken(st[0].g)}`:'')(f.filter(x=>anteile(x.g))))+
   (Object.keys(hz).length?`<h2>Hilft mir</h2><ul>${Object.entries(hz).sort((a,b)=>b[1]-a[1]).slice(0,12).map(([t,z])=>`<li class="u" style="justify-content:space-between;padding:10px 0"><b>${esc(t)}</b><span>${z}×</span></li>`).join('')}</ul>`:'')+
-  `<h2>Einträge</h2><ul>${f.slice().reverse().map(({n,g})=>`<li class="u"><button class="n" data-a="eintrag" data-n="${n}"><span><b>Tag ${n} · ${dt(g.fertig)}${g.kurz?' · 30 min':''}</b><small>${[g.hoch&&'Höhe '+g.hoch,g.ansatz&&'Ansatz '+g.ansatz,anteile(g)&&'Stimmung '+anteile(g).p.join(' / ')+' %',g.notiz].filter(Boolean).map(esc).join(' · ')||'ohne Angaben'}</small></span><span>Ändern</span></button></li>`).join('')}</ul>`;
+  zeitTabelle()+
+  `<h2>Einträge</h2><ul>${f.slice().reverse().map(({n,g})=>`<li class="u"><button class="n" data-a="eintrag" data-n="${n}"><span><b>Tag ${n} · ${dt(g.fertig)}${g.kurz?' · kurz':''}</b><small>${[g.hoch&&'Höhe '+g.hoch,g.ansatz&&'Ansatz '+g.ansatz,anteile(g)&&'Stimmung '+anteile(g).p.join(' / ')+' %',g.notiz].filter(Boolean).map(esc).join(' · ')||'ohne Angaben'}</small></span><span>Ändern</span></button></li>`).join('')}</ul>`;
 }
 function kurve(p,name,lo,hi){ // Punkte (Tag, Wert) in Uebereihenfolge
   const W=760,H=190,y0=lo??Math.min(...p.map(a=>a[1]))-1,y1=hi??Math.max(...p.map(a=>a[1]))+1,x=i=>58+(W-84)*(p.length>1?i/(p.length-1):.5),y=v=>H-34-(H-54)*(v-y0)/(y1-y0),st=Math.max(1,Math.ceil(p.length/12)),ys=[];

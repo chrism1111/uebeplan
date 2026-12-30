@@ -5,6 +5,7 @@ const STIMM={
   von:438, bis:444, normal:442, // Stimmton in Hz
   halten:.5,                   // Sekunden, ab denen ein Ton zaehlt
   tief:160, hoch:2100,         // Hz klingend. Unter 160 (notiert F# unter dem System) = Pedaltoene, zaehlen nicht
+  ruhe:.7, traege:.3, bleibt:.9, // Anzeige: Mittel ueber so viele Sekunden, Traegheit des Zeigers, Nachleuchten nach dem Ton
   leise:.004,                  // Mindestpegel
   klick:4000, filter:2300,     // Der Metronomklick liegt bei 4000 Hz, der Tiefpass vor der Messung schneidet ihn weg
 };
@@ -48,4 +49,23 @@ class Stimmung{
     const a=this.alt.filter(x=>x.t>=start-.45&&x.t<=start+.05); for(let i=0;i<a.length;i++) for(let j=i+1;j<a.length&&a[j].t-a[i].t<=.16;j++) if(Math.abs(a[j].m-a[i].m)>=.7) return false; return a.length>2;
   }
 }
-if(typeof module!=='undefined') module.exports={STIMM,tonhoehe,Stimmung,tonname};
+/** Beruhigt nur die Anzeige, nicht die Wertung. mess(t, cent|null, note) -> {cent,note,farbe 0-2} oder null */
+class Anzeige{
+  constructor(){this.weg();}
+  weg(){this.z=null;this.neu=null;this.alt=[];}
+  mess(t,cent,note){
+    if(cent===null){ this.neu=null; if(this.z&&t-this.z.t>STIMM.bleibt) this.weg(); return this.z; }
+    if(!this.z||note!==this.z.note){ // neuer Ton: erst zeigen, wenn er kurz steht, der Anstoss zaehlt nicht mit
+      if(this.neu?.note!==note) this.neu={note,seit:t,w:[]}; this.neu.w.push({t,c:cent});
+      if(t-this.neu.seit<.2){ if(this.z&&t-this.z.t>STIMM.bleibt) this.z=null; return this.z; }
+      this.alt=this.neu.w.slice(2); const c=this.mitte(); this.z={note,cent:c,t,farbe:this.stufe(c),wechsel:t}; this.neu=null; return this.z; }
+    this.neu=null; const z=this.z; this.alt.push({t,c:cent}); while(this.alt[0].t<t-STIMM.ruhe) this.alt.shift();
+    z.cent+=(this.mitte()-z.cent)*(1-Math.exp(-Math.min(t-z.t,.2)/STIMM.traege)); z.t=t;
+    const f=this.stufe(z.cent); // Farbe erst wechseln, wenn die Grenze klar ueberschritten ist
+    if(f!==z.farbe&&t-z.wechsel>.4&&this.stufe(Math.max(0,Math.abs(z.cent)+(f>z.farbe?-1:1)))===f){z.farbe=f;z.wechsel=t;}
+    return z;
+  }
+  stufe(c){c=Math.abs(c);return c<=STIMM.gruen?0:c<=STIMM.gelb?1:2;}
+  mitte(){const a=this.alt.map(x=>x.c).sort((p,q)=>p-q),k=a.length>>2,b=a.slice(k,a.length-k);return b.reduce((s,x)=>s+x,0)/b.length;} // Mittel ohne Ausreisser
+}
+if(typeof module!=='undefined') module.exports={Anzeige,STIMM,tonhoehe,Stimmung,tonname};
