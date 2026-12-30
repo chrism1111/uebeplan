@@ -52,18 +52,18 @@ async function mikAn(){
     const quelle=ac.createMediaStreamSource(strom), an=ac.createAnalyser(); an.fftSize=4096; let k=quelle;
     for(const q of [.51,.6,.9,2.56]){const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=STIMM.filter;f.Q.value=20*Math.log10(q);k.connect(f);k=f;} k.connect(an);
     const x=new Float32Array(4096), wert=new Stimmung(); mik={strom,quelle,an,wert}; mikStand='an'; strom.getTracks()[0].onended=()=>{mikAus();stimmZeig(null);};
-    mik.uhr=setInterval(()=>{ if(!offen||sicht!=='ueben') return; an.getFloatTimeDomainData(x); const t=performance.now()/1000, e=wert.mess(t,tonhoehe(x,ac.sampleRate),S.hz); stimmZeig(e.cent);
+    mik.uhr=setInterval(()=>{ if(!offen||sicht!=='ueben') return; an.getFloatTimeDomainData(x); const t=performance.now()/1000, e=wert.mess(t,tonhoehe(x,ac.sampleRate),S.hz); stimmZeig(e.cent,e.note);
       if(e.plus&&lauf?.art==='spiel'&&t>stumm){const g=L(offen.n),z=(g.stimm??={})[offen.id]??=[0,0,0];e.plus.forEach((v,i)=>z[i]=Math.round((z[i]+v)*100)/100);g.neuStimm=1;} },50);
   }catch(e){ mikStand=e.name==='NotAllowedError'?'verboten':'fehlt'; }
   stimmZeig(null);
 }
 function mikAus(){ if(mik){clearInterval(mik.uhr);mik.quelle.disconnect();mik.strom.getTracks().forEach(t=>t.stop());mik=null;stimmMerk();} if(mikStand==='an')mikStand='aus'; }
 function stimmMerk(){ for(const g of Object.values(S.log)) if(g.neuStimm){delete g.neuStimm;sp();} }
-const sgPos=c=>50+c*48/STIMM.skala;
+const sgPos=c=>61+c*37/STIMM.skala; // links davon steht der Tonname
 const sgSkala=()=>[-STIMM.gelb,-STIMM.gruen,0,STIMM.gruen,STIMM.gelb].map(c=>`<i class="m${c?'':' o'}" style="left:${sgPos(c)}%"></i><em style="left:${sgPos(c)}%">${Math.abs(c)}</em>`).join('');
 let zuletztTon=0;
-function stimmZeig(c){ const f=$('#sg'); if(!f) return; const jetzt=performance.now(); if(c===null&&mikStand==='an'&&jetzt-zuletztTon<400) return;
-  if(c===null){f.className='';$('#sn').style.left='50%';$('#sn').hidden=true;} else {zuletztTon=jetzt;const a=Math.abs(c);f.className=a<=STIMM.gruen?'gruen':a<=STIMM.gelb?'gelb':'rot';$('#sn').hidden=false;$('#sn').style.left=sgPos(Math.max(-STIMM.skala,Math.min(STIMM.skala,c)))+'%';}
+function stimmZeig(c,note){ const f=$('#sg'); if(!f) return; const jetzt=performance.now(); if(c===null&&mikStand==='an'&&jetzt-zuletztTon<400) return;
+  if(c===null){f.className='';$('#sn').hidden=true;$('#sm').textContent='';} else {zuletztTon=jetzt;const a=Math.abs(c),nm=tonname(note);if($('#sm').textContent!==nm)$('#sm').textContent=nm;f.className=a<=STIMM.gruen?'gruen':a<=STIMM.gelb?'gelb':'rot';$('#sn').hidden=false;$('#sn').style.left=sgPos(Math.max(-STIMM.skala,Math.min(STIMM.skala,c)))+'%';}
   const tx=mikStand==='an'?'':{aus:'Stimmgerät',wartet:'Mikrofon …',verboten:'Mikrofon gesperrt',fehlt:'kein Mikrofon'}[mikStand]; if($('#sx').textContent!==tx) $('#sx').textContent=tx; }
 const anteile=g=>{const z=[0,0,0];for(const x of Object.values(g.stimm||{}))x.forEach((v,i)=>z[i]+=v);const s=z[0]+z[1]+z[2];if(s<1)return null;const p=z.map(v=>v/s*100),o=p.map(Math.floor);[0,1,2].sort((a,b)=>(p[b]-o[b])-(p[a]-o[a])).slice(0,100-o[0]-o[1]-o[2]).forEach(i=>o[i]++);return {p:o,s};};
 const stimmBalken=g=>{const a=anteile(g);return a?`<div class="sb" role="img" aria-label="Grün ${a.p[0]}, gelb ${a.p[1]}, rot ${a.p[2]} Prozent">${['gruen','gelb','rot'].map((k,i)=>a.p[i]?`<i class="${k}" style="flex:${a.p[i]} 1 0"></i>`:'').join('')}</div><div class="sp"><span><b>${a.p[0]} %</b> grün</span><span><b>${a.p[1]} %</b> gelb</span><span><b>${a.p[2]} %</b> rot</span></div>`:'';};
@@ -139,7 +139,7 @@ function vUeben(){
   const {n,id}=offen, l=ue(n), i=l.findIndex(u=>u.id===id), u=l[i], g=G(n), z=letztes(n,u.t), hat=da.has(n);
   return `<div id="ub" class="${S.stimmAus?'':'sg'}"><div class="z"><button class="l" data-a="s" data-s="heute" aria-label="Zur Übersicht">Übersicht</button>
    <div class="w ti"><b>${esc(u.t)}</b><small>${[u.tempo,bpm(u)].filter(Boolean).map(esc).join(' · ')}${g.kurz&&u.zus?` · <b>${esc(u.zus)}</b>`:''}</small></div>
-   ${S.stimmAus?'':`<button id="sg" data-a="stimm" aria-label="Stimmgerät, ${S.hz} Hz">${sgSkala()}<i class="n" id="sn" hidden></i><span id="sx"></span><small>${S.hz}</small></button>`}
+   ${S.stimmAus?'':`<button id="sg" data-a="stimm" aria-label="Stimmgerät, ${S.hz} Hz"><b id="sm"></b>${sgSkala()}<i class="n" id="sn" hidden></i><span id="sx"></span><small>${S.hz}</small></button>`}
    <div class="uz"><b id="uhr" role="timer"></b><small id="ut"></small></div>
    <button id="ss" class="v" data-a="ss"><span id="st"></span><small id="sk"></small></button><button id="ha" class="l" data-a="halt">Pause</button><button id="me" class="l" data-a="metro" aria-pressed="${metroSoll()}">Metronom</button><button class="l" data-a="fertig">Erledigt</button></div><div class="um"><i id="um"></i></div></div>
   ${z?`<p class="zu">Letztes Mal: ${z}</p>`:''}

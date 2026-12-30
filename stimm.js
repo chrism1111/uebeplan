@@ -8,6 +8,8 @@ const STIMM={
   leise:.004,                  // Mindestpegel
   klick:4000, filter:2300,     // Der Metronomklick liegt bei 4000 Hz, der Tiefpass vor der Messung schneidet ihn weg
 };
+/** Tonname englisch, wie fuer Bb-Trompete notiert (klingendes Bb = C). note = klingende MIDI-Nummer */
+const tonname=note=>['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B'][(note+2)%12];
 /** Grundfrequenz in Hz oder null (YIN, Feinmessung ueber mehrere Perioden) */
 function tonhoehe(x,sr){
   const n=x.length, max=Math.min(Math.ceil(sr/(STIMM.tief*.8)),n>>1), w=n-max; let e=0; for(let i=0;i<n;i++) e+=x[i]*x[i]; if(Math.sqrt(e/n)<STIMM.leise) return null;
@@ -30,7 +32,7 @@ class Stimmung{
     const mittel=a=>a.reduce((s,x)=>s+x.m,0)/a.length; let s=this.seg;
     if(!s||Math.abs(m-mittel(s.f.slice(-6)))>.4) s=this.seg={start:t,f:[],anker:null};
     s.f.push({t,m,dt}); const glatt=mittel(s.f.slice(-4));
-    if(f<STIMM.tief) return {cent:(glatt-Math.round(glatt))*100,plus:null};
+    if(f<STIMM.tief) return {cent:(glatt-Math.round(glatt))*100,note:Math.round(glatt),plus:null};
     const wert=(g,x)=>{const c=Math.abs(g-s.note)*100; x[c<=STIMM.gruen?0:c<=STIMM.gelb?1:2]+=1;};
     let plus=null; const add=(g,d)=>{const x=[0,0,0];wert(g,x);plus??=[0,0,0];x.forEach((v,i)=>plus[i]+=v*d);};
     if(s.anker===null){ if(t-s.start>=STIMM.halten){
@@ -40,10 +42,10 @@ class Stimmung{
         if(!this.bogen) for(let i=2;i<s.f.length;i++) add(mittel(s.f.slice(Math.max(2,i-3),i+1)),s.f[i].dt); }
     } else { if(Math.abs(glatt-s.anker)>.35) this.bogen=true; if(!this.bogen) add(glatt,dt); }
     if(s.f.length>12) s.f.splice(0,s.f.length-12);
-    return {cent:(glatt-(s.note??Math.round(glatt)))*100,plus,gebogen:this.bogen};
+    return {cent:(glatt-(s.note??Math.round(glatt)))*100,note:s.note??Math.round(glatt),plus,gebogen:this.bogen};
   }
   gleit(start){ // kam der Wechsel ohne schnellen Sprung zustande?
     const a=this.alt.filter(x=>x.t>=start-.45&&x.t<=start+.05); for(let i=0;i<a.length;i++) for(let j=i+1;j<a.length&&a[j].t-a[i].t<=.16;j++) if(Math.abs(a[j].m-a[i].m)>=.7) return false; return a.length>2;
   }
 }
-if(typeof module!=='undefined') module.exports={STIMM,tonhoehe,Stimmung};
+if(typeof module!=='undefined') module.exports={STIMM,tonhoehe,Stimmung,tonname};
