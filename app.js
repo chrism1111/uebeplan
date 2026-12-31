@@ -86,7 +86,7 @@ function stromWeg(){ vorrat?.getTracks().forEach(t=>t.stop()); vorrat=null; tonA
 // iPadOS spielt bei offenem Mikrofon leiser. Von Anfang an dieselbe Tonart, damit die Lautstaerke nicht mittendrin springt.
 function tonArt(){ try{if(navigator.audioSession)navigator.audioSession.type=S.stimmAus?'auto':'play-and-record';}catch(e){} }
 // Gleich beim Oeffnen fragen, nicht erst in der Uebung
-async function mikFrage(){ tonArt(); if(S.stimmAus||!navigator.mediaDevices?.getUserMedia) return; try{await stromHolen();if(S.stimmAus)stromWeg();else if(!mik&&!hoert())spur().enabled=false;}catch(e){if(e.name==='NotAllowedError')mikStand='verboten';} }
+async function mikFrage(){ tonArt(); if(S.stimmAus||!navigator.mediaDevices?.getUserMedia) return; try{await stromHolen();if(S.stimmAus)stromWeg();else if(!mik&&!hoert())spur().enabled=false;}catch(e){mikWert.fehler=e.name+': '+(e.message||'');if(e.name==='NotAllowedError')mikStand='verboten';} }
 async function mikAn(){
   if(mik||mikStand==='wartet'||!hoert()) return; ton();
   if(!ac||!navigator.mediaDevices?.getUserMedia){mikStand='fehlt';stimmZeig(null);return;}
@@ -96,17 +96,22 @@ async function mikAn(){
     const quelle=ac.createMediaStreamSource(strom), an=ac.createAnalyser(); an.fftSize=4096; let k=quelle;
     for(const q of [.51,.6,.9,2.56]){const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=STIMM.filter;f.Q.value=20*Math.log10(q);k.connect(f);k=f;}
     for(let i=0;i<2;i++){const f=ac.createBiquadFilter();f.type='notch';f.frequency.value=STIMM.klick;f.Q.value=2;k.connect(f);k=f;} k.connect(an); // Sperre genau auf dem Klick
-    const x=new Float32Array(4096), wert=new Stimmung(), zeiger=new Anzeige(); mik={strom,quelle,an,wert}; mikStand='an'; strom.getTracks()[0].onended=()=>{mikAus();vorrat=null;stimmZeig(null);};
-    let laut=performance.now();
+    const x=new Float32Array(4096), wert=new Stimmung(), zeiger=new Anzeige(); mik={strom,quelle,an,wert}; mikStand='an'; mikWert.fehler=''; strom.getTracks()[0].onended=()=>{mikAus();vorrat=null;stimmZeig(null);};
+    let laut=performance.now(), vorher=0;
     mik.uhr=setInterval(()=>{ if(!hoert()) return; an.getFloatTimeDomainData(x); const t=performance.now()/1000;
-      if(x.some(v=>Math.abs(v)>1e-7)){laut=t*1000;mikNeu=0;if(mikStand==='stumm'){mikStand='an';stimmZeig(null);}} else if(t*1000-laut>2500&&!document.hidden&&!rek&&!fragt){ laut=t*1000; if(mikNeu++<2) mikReset(); else {mikStand='stumm';stimmZeig(null);} return; } // das iPad liefert manchmal nur Nullen: neu verbinden
+      let sp0=0,q0=0; for(const v of x){const a=Math.abs(v);if(a>sp0)sp0=a;q0+=v;} mikWert.pegel=sp0; const lebt=sp0>1e-7&&q0!==vorher; vorher=q0; if(ac.state!=='running') ac.resume().catch(()=>{});
+      if(lebt){laut=t*1000;mikNeu=0;if(mikStand==='stumm'){mikStand='an';stimmZeig(null);}} else if(t*1000-laut>2500&&!document.hidden&&!rek&&!fragt){ laut=t*1000; if(mikNeu++<2) mikReset(mikNeu>1); else {mikStand='stumm';stimmZeig(null);} return; } if(!lebt){mikWert.pegel=0;} // das iPad liefert manchmal nur Nullen: neu verbinden
       const e=wert.mess(t,tonhoehe(x,ac.sampleRate),S.hz); if(sicht==='test'){testMess(e,t);return;} if(!offen) return; stimmZeig(zeiger.mess(t,e.cent,e.note));
       if(e.plus&&lauf?.art==='spiel'&&lauf.seit<=Date.now()&&t>stumm){const g=L(offen.n),z=(g.stimm??={})[offen.id]??=[0,0,0];e.plus.forEach((v,i)=>z[i]=Math.round((z[i]+v)*100)/100);const d=e.plus[0]+e.plus[1]+e.plus[2],q=(g.prof??={})[e.note]??=[0,0];q[0]=Math.round((q[0]+e.cent*d)*100)/100;q[1]=Math.round((q[1]+d)*100)/100;g.neuStimm=1;} },50);
-  }catch(e){ mikStand=e.name==='NotAllowedError'?'verboten':'fehlt'; }
+  }catch(e){ mikWert.fehler=e.name+': '+(e.message||''); mikStand=e.name==='NotAllowedError'?'verboten':'fehlt'; }
   stimmZeig(null);
 }
 let mikNeu=0; // Versuche, ein stummes Mikrofon neu zu verbinden
-function mikReset(){ mikAus(); stromWeg(); if(mikStand!=='wartet')mikStand='aus'; return mikAn(); }
+const mikWert={pegel:0,fehler:''};
+/** tief = auch die Tonausgabe neu aufbauen, falls das iPad sie abgehaengt hat */
+function mikReset(tief){ mikAus(); stromWeg(); fragt=null; mikStand='aus'; if(tief&&ac){metroAus();ac.close().catch(()=>{});ac=null;} return mikAn(); }
+function mikText(){ const w={an:mikWert.pegel>1e-7?'an, Ton kommt an':'an, aber es kommt kein Ton an',aus:'aus, startet mit der Übung',wartet:'wartet auf die Erlaubnis',verboten:'vom iPad gesperrt',fehlt:'nicht verfügbar',stumm:'an, aber es kommt kein Ton an'}[mikStand], sr=spur();
+  return `<p style="margin:14px 0 6px"><b>Mikrofon:</b> ${w}</p><div style="height:14px;border:1px solid #000"><div style="height:100%;background:#000;width:${mik?Math.round(Math.max(0,Math.min(100,(20*Math.log10(mikWert.pegel+1e-6)+70)/.7))):0}%"></div></div><p class="g" style="margin:6px 0">Fassung 24 · ${mikStand} · ${ac?ac.state+' '+ac.sampleRate:'kein Ton'} · ${sr?sr.readyState+(sr.muted?' stumm':'')+(sr.enabled?'':' aus'):'keine Spur'}${mikWert.fehler?' · '+esc(mikWert.fehler):''}</p>`; }
 function mikAus(){ rekAus(); if(mik){clearInterval(mik.uhr);mik.quelle.disconnect();mik.strom.getTracks().forEach(t=>t.enabled=false);mik=null;stimmMerk();} if(mikStand==='an'||mikStand==='stumm')mikStand='aus'; }
 function stimmMerk(){ for(const g of Object.values(S.log)) if(g.neuStimm){delete g.neuStimm;sp();} }
 const sgPos=c=>61+c*37/STIMM.skala; // links davon steht der Tonname
@@ -367,7 +372,7 @@ function rein(t){ let o=null; try{o=pruef(JSON.parse(t));}catch(e){} if(!o){sm('
   const z=x=>Object.values(x.log).filter(g=>g.fertig).length;
   frage('Sicherung übernehmen?',`Die Sicherung enthält ${z(o)} abgeschlossene Tage. In der App sind es gerade ${z(S)}, sie werden ersetzt.`,'Übernehmen',()=>{lauf=null;S=o;delete S.lauf;sp();zeig('heute');}); }
 function hzNeu(){ if($('#hz')) $('#hz').innerHTML='<span>Stimmgerät</span>'+hzWahl(); if($('#hd')) $('#hd').innerHTML=hzWahl(); const k=$('#sg small'); if(k) k.textContent=S.hz; }
-function frageHz(){ dlg.innerHTML=`<h2>Stimmgerät</h2><p>Grün bis ${STIMM.gruen} Cent, gelb bis ${STIMM.gelb} Cent, darüber rot.</p><div id="hd">${hzWahl()}</div><div class="z" style="margin-top:18px"><button class="v" id="nein">Fertig</button></div>`; $('#nein').onclick=()=>dlg.close(); dlg.showModal(); }
+function frageHz(){ dlg.innerHTML=`<h2>Stimmgerät</h2><p>Grün bis ${STIMM.gruen} Cent, gelb bis ${STIMM.gelb} Cent, darüber rot.</p><div id="hd">${hzWahl()}</div><div id="mt">${mikText()}</div><div class="z" style="margin-top:18px"><button class="v" id="nein">Fertig</button><button class="l" id="neum">Mikrofon neu verbinden</button></div>`; $('#nein').onclick=()=>dlg.close(); $('#neum').onclick=()=>{mikNeu=0;mikReset(true);}; const i=setInterval(()=>{if(!dlg.open||!$('#mt')){clearInterval(i);return;}$('#mt').innerHTML=mikText();},200); dlg.showModal(); }
 function frage(t,p,ja,fn){ dlg.innerHTML=`<h2>${esc(t)}</h2><p>${esc(p)}</p><div class="z"><button class="v" id="ja">${esc(ja)}</button><button class="l" id="nein">Abbrechen</button></div>`; $('#ja').onclick=()=>{dlg.close();fn();}; $('#nein').onclick=()=>dlg.close(); dlg.showModal(); }
 // ---------- Bedienung ----------
 const um=(a,x)=>{const i=a.indexOf(x);i<0?a.push(x):a.splice(i,1);};
@@ -392,7 +397,7 @@ const A={
   tm:d=>{const e=$('#tp'),v=parseInt(e.value)||vorgabe();e.value=Math.max(20,Math.min(300,v+ +d.d));tempo();},
   teil:d=>{(L(offen.n).teil??={})[offen.id]=+d.j;sp();document.querySelectorAll('.tl button').forEach((b,j)=>b.setAttribute('aria-pressed',j===+d.j));const e=$('#tp');e.value=G(offen.n).tempo[tk()]||'';e.placeholder=vorgabe();if(metro){metroAus();metroFolgt();}},
   halt:()=>{rekAus();stopp();uhr();}, metro:()=>{const {n,id}=offen,an=!metroSoll();(L(n).still??={})[id]=!an;sp();$('#me').setAttribute('aria-pressed',an);metroFolgt();},
-  stimm:()=>{if(mikStand==='stumm'){mikNeu=0;mikReset();return;}if(mikStand!=='an'){mikAn();return;}frageHz();}, hz:d=>{S.hz=Math.max(STIMM.von,Math.min(STIMM.bis,S.hz+ +d.d));sp();hzNeu();},
+  stimm:()=>{if(mikStand==='aus'){mikAn();return;}if(mikStand!=='an'){mikNeu=0;mikReset(true);}frageHz();}, hz:d=>{S.hz=Math.max(STIMM.von,Math.min(STIMM.bis,S.hz+ +d.d));sp();hzNeu();},
   stimmweg:()=>{S.stimmAus=!S.stimmAus;if(S.stimmAus){mikAus();stromWeg();}else tonArt();sp();if(dlg.open)dlg.close();if(sicht==='ueben'){const y=scrollY;mal();scrollTo(0,y);if(!S.stimmAus&&lauf)mikAn();}},
   bl:d=>blaettern(+d.d), lesen:d=>zeig('lesen',{s:+d.n}),
   pdfweg:()=>frage('Noten löschen?','Die PDFs werden nur aus der App entfernt. In iCloud bleiben sie, deine Einträge auch.','Löschen',async()=>{await db('readwrite',o=>o.clear()).catch(()=>{});await holDa();blatt.k=null;mal();}),
