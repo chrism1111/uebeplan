@@ -7,6 +7,7 @@ const STIMM={
   tief:160, hoch:2100,         // Hz klingend. Unter 160 (notiert F# unter dem System) = Pedaltoene, zaehlen nicht
   ruhe:.7, traege:.3, bleibt:.9, // Anzeige: Mittel ueber so viele Sekunden, Traegheit des Zeigers, Nachleuchten nach dem Ton
   leise:.004,                  // Mindestpegel
+  eins:5600,                   // hoeherer Klick auf der Eins des Einzaehlers
   klick:4000, filter:2300,     // Der Metronomklick liegt bei 4000 Hz, der Tiefpass vor der Messung schneidet ihn weg
 };
 /** Tonname englisch, wie fuer Bb-Trompete notiert (klingendes Bb = C). note = klingende MIDI-Nummer */

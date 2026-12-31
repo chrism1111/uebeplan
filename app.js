@@ -48,24 +48,32 @@ const HT=TOENE.slice(4,33); // E'' bis Ab''''
 const fs=(n,seite)=>`forscore://open?path=${encodeURIComponent(P(n).pdf+'.pdf')}${seite?'&page='+seite:''}`;
 // ---------- Uhr: rechnet mit der echten Zeit, laeuft also auch weiter, wenn forScore vorn ist ----------
 let lauf=null, halt=null; // lauf {n,id,seit,art:'spiel'|'ruhe',vor,ziel}; halt = angehaltene Phase
-const sek=(n,id)=>(G(n).zeit[id]||0)+(lauf&&lauf.n===n&&lauf.id===id?(Date.now()-lauf.seit)/1000:0);
-const phase=()=>lauf?(lauf.vor||0)+(Date.now()-lauf.seit)/1000:halt?.vor||0;
+const seither=()=>Math.max(0,(Date.now()-lauf.seit)/1000); // beim Einzaehlen liegt seit noch in der Zukunft
+const sek=(n,id)=>(G(n).zeit[id]||0)+(lauf&&lauf.n===n&&lauf.id===id?seither():0);
+const phase=()=>lauf?(lauf.vor||0)+seither():halt?.vor||0;
 function ton(){ try{ac??=new (window.AudioContext||webkitAudioContext)();ac.resume();}catch(e){} }
 // Bildschirm bleibt an, solange die App vorn ist: 15 min nach der letzten Beruehrung, bei laufender Uhr 60 min
 let tipp=Date.now(), lockWill=false;
 const wachSoll=()=>!document.hidden&&Date.now()-tipp<(lauf?60:15)*6e4;
 async function wach(){ if(!navigator.wakeLock) return; if(!wachSoll()){lock?.release().catch(()=>{});lock=null;return;} if(lock&&!lock.released||lockWill) return; lockWill=true; try{const l=await navigator.wakeLock.request('screen');lock=l;}catch(e){} lockWill=false; if(!wachSoll()) wach(); }
 setInterval(wach,30000); for(const e of ['pointerdown','keydown']) addEventListener(e,()=>{tipp=Date.now();wach();},true);
-function start(n,id,art,vor,ziel){ stopp(); halt=null; L(n); lauf={n,id,seit:Date.now(),art,vor:vor||0,ziel}; S.lauf={n,id,seit:lauf.seit}; sp(); ton(); wach(); }
+function start(n,id,art,vor,ziel,ein){ stopp(); halt=null; L(n); lauf={n,id,seit:Date.now()+(ein?ein*1000+100:0),art,vor:vor||0,ziel}; S.lauf={n,id,seit:lauf.seit}; sp(); ton(); wach(); }
 function stopp(){ stimmMerk(); if(!lauf) return; const l=lauf; halt={art:l.art,vor:phase(),ziel:l.ziel}; L(l.n).zeit[l.id]=Math.round(Math.min(sek(l.n,l.id),(G(l.n).zeit[l.id]||0)+5400)); lauf=null; delete S.lauf; sp(); }
 // ---------- Metronom ----------
 let metro=null; // laeuft von selbst in den Spielphasen, der Knopf schaltet es je Uebung ab
 const metroSoll=()=>{const {n,id}=offen,x=G(n).still?.[id];return x===undefined?!!(T(n).ue.find(u=>u.id===id).bpm.length||G(n).tempo[id]):!x;};
 // weich an- und ausgeblendet (4/20/30 ms), damit nichts vom Klick in den Messbereich streut
 const KLICK=Float32Array.from({length:400},(_,i)=>{const t=i/399*54;return .95*(t<4?.5-.5*Math.cos(Math.PI*t/4):t<24?1:.5+.5*Math.cos(Math.PI*(t-24)/30));});
-function metroAn(){ ton(); if(!ac||metro) return; let t=ac.currentTime+.08; const takt=()=>{const v=Math.max(20,Math.min(300,+($('#tp')?.value||0)||vorgabe())); if(t<ac.currentTime)t=ac.currentTime+.05; while(t<ac.currentTime+.2){const o=ac.createOscillator(),g=ac.createGain();o.type='square';o.frequency.value=STIMM.klick;g.gain.value=0;g.gain.setValueCurveAtTime(KLICK,t,.054);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.08);t+=60/v;}}; takt(); metro=setInterval(takt,50); }
+const tempoJetzt=()=>Math.max(20,Math.min(300,+($('#tp')?.value||0)||vorgabe()));
+// Einzaehler: ein Takt vor dem Einsatz, bei kurzen Takten zwei. u.ein = Klicks (sonst 4), u.per = Abstand der hohen Klicks
+const einz=()=>{ if(sicht!=='ueben'||rek||!metroSoll()) return 0; return (T(offen.n).ue.find(u=>u.id===offen.id).ein||4)*60/tempoJetzt(); };
+/** bis = Sekunden bis zur Eins, 0 = kein Einzaehler */
+function metroAn(bis=0){ ton(); if(!ac||metro) return; const u=T(offen.n).ue.find(u=>u.id===offen.id),n=u.ein||4,per=u.per||n,b=60/tempoJetzt(),k=bis>0?Math.min(n,Math.floor(bis/b+.02)):0; let i=n-k, t=ac.currentTime+(bis>0?bis-k*b:.08);
+  const takt=()=>{const v=tempoJetzt(); if(t<ac.currentTime)t=ac.currentTime+.05; while(t<ac.currentTime+.2){const o=ac.createOscillator(),g=ac.createGain();o.type='square';o.frequency.value=i<n&&i%per===0?STIMM.eins:STIMM.klick;i++;g.gain.value=0;g.gain.setValueCurveAtTime(KLICK,t,.054);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.08);t+=60/v;}}; takt(); metro=setInterval(takt,50); }
 function metroAus(){ clearInterval(metro); metro=null; }
-function metroFolgt(){ const an=sicht==='ueben'&&lauf?.art==='spiel'&&!rek&&metroSoll(); if(an&&!metro) metroAn(); else if(!an&&metro) metroAus(); }
+function metroFolgt(){ let an=!!lauf&&sicht==='ueben'&&!rek&&metroSoll(), bis=0;
+  if(an){ if(lauf.art==='spiel') bis=(lauf.seit-Date.now())/1000; else {bis=(lauf.ziel||0)-phase(); an=bis<=einz()+.4;} }
+  if(an&&!metro) metroAn(bis); else if(!an&&metro) metroAus(); }
 // ---------- Stimmgeraet: hoert nur zu, waehrend geuebt wird. Aufgenommen wird nur auf Knopfdruck (Aufnahmen). ----------
 let mik=null, mikStand='aus', stumm=0; // mik {strom,quelle,an,uhr,wert}
 const hoert=()=>sicht==='test'||sicht==='ueben'&&!S.stimmAus, MIK={audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}};
@@ -91,7 +99,7 @@ async function mikAn(){
     const x=new Float32Array(4096), wert=new Stimmung(), zeiger=new Anzeige(); mik={strom,quelle,an,wert}; mikStand='an'; strom.getTracks()[0].onended=()=>{mikAus();vorrat=null;stimmZeig(null);};
     setTimeout(()=>{if(mik?.strom===strom&&spur()?.muted&&!document.hidden&&!rek){mikAus();stromWeg();mikAn();}},2500); // nach App-Wechsel stumm geblieben: neu holen
     mik.uhr=setInterval(()=>{ if(!hoert()) return; an.getFloatTimeDomainData(x); const t=performance.now()/1000, e=wert.mess(t,tonhoehe(x,ac.sampleRate),S.hz); if(sicht==='test'){testMess(e,t);return;} if(!offen) return; stimmZeig(zeiger.mess(t,e.cent,e.note));
-      if(e.plus&&lauf?.art==='spiel'&&t>stumm){const g=L(offen.n),z=(g.stimm??={})[offen.id]??=[0,0,0];e.plus.forEach((v,i)=>z[i]=Math.round((z[i]+v)*100)/100);const d=e.plus[0]+e.plus[1]+e.plus[2],q=(g.prof??={})[e.note]??=[0,0];q[0]=Math.round((q[0]+e.cent*d)*100)/100;q[1]=Math.round((q[1]+d)*100)/100;g.neuStimm=1;} },50);
+      if(e.plus&&lauf?.art==='spiel'&&lauf.seit<=Date.now()&&t>stumm){const g=L(offen.n),z=(g.stimm??={})[offen.id]??=[0,0,0];e.plus.forEach((v,i)=>z[i]=Math.round((z[i]+v)*100)/100);const d=e.plus[0]+e.plus[1]+e.plus[2],q=(g.prof??={})[e.note]??=[0,0];q[0]=Math.round((q[0]+e.cent*d)*100)/100;q[1]=Math.round((q[1]+d)*100)/100;g.neuStimm=1;} },50);
   }catch(e){ mikStand=e.name==='NotAllowedError'?'verboten':'fehlt'; }
   stimmZeig(null);
 }
@@ -278,13 +286,13 @@ function uhr(){
   if(sicht!=='ueben') return; const {n,id}=offen,u=ue(n).find(x=>x.id===id),z=mi(n,u)*60,s=sek(n,id),r=z-s,ph=phase(),art=lauf?.art||halt?.art;
   $('#uhr').textContent=z?mmss(r):'lesen'; $('#um').style.width=(z?Math.min(100,s/z*100):0)+'%';
   const ruhe=art==='ruhe', rest=ruhe?((lauf||halt).ziel||0)-ph:0;
-  const an=ruhe&&!!lauf, tx=!lauf?(s?'Weiter':'Start'):an?'Ausruhen '+mmss(Math.max(0,rest)):'Ausruhen';
-  if($('#st').textContent!==tx) $('#st').textContent=tx; $('#sk').textContent=an?(rest<=5?'gleich geht es weiter':'antippen: gleich spielen'):''; $('#ss').classList.toggle('r',an); $('#ss').style.setProperty('--w',an&&lauf.ziel?Math.max(0,rest/lauf.ziel*100)+'%':'0%'); $('#ha').disabled=!lauf;
-  $('#ut').textContent=!art?(s?'angehalten':(z?'mit Pausen':'in den Pausen')):ruhe?(lauf?'Ansatz ruht':'angehalten'):`gespielt ${mmss(Math.floor(ph))}`;
+  const an=ruhe&&!!lauf, zaehlt=!!lauf&&lauf.seit>Date.now(), tx=!lauf?(s?'Weiter':'Start'):zaehlt?'Einzähler':an?'Ausruhen '+mmss(Math.max(0,rest)):'Ausruhen';
+  if($('#st').textContent!==tx) $('#st').textContent=tx; $('#sk').textContent=an?(metro?'Einzähler':rest<=5?'gleich geht es weiter':'antippen: gleich spielen'):''; $('#ss').classList.toggle('r',an); $('#ss').style.setProperty('--w',an&&lauf.ziel?Math.max(0,rest/lauf.ziel*100)+'%':'0%'); $('#ha').disabled=!lauf;
+  $('#ut').textContent=!art?(s?'angehalten':(z?'mit Pausen':'in den Pausen')):ruhe?(lauf?'Ansatz ruht':'angehalten'):zaehlt?'gleich los':`gespielt ${mmss(Math.floor(ph))}`;
   { const b=$('#rk'); if(b&&Date.now()>rekHalt){const ab=rek?.ab,x=rek?ab?'Stopp '+mmss((Date.now()-ab)/1000):'…':'Aufnehmen';if(b.textContent!==x)b.textContent=x;b.classList.toggle('an',!!rek);if(ab&&Date.now()-ab>6e5)rekAus();} }
-  metroFolgt(); $('#ub').classList.toggle('ruht',ruhe&&!!lauf&&rest>0);
-  if(lauf&&ruhe&&!lauf.w&&rest<=5&&lauf.ziel>=10){lauf.w=1;if(rest>2)vorton();} // Vorwarnung
-  if(lauf&&ruhe&&rest<=0){if(rest>-3)pling(1);start(n,id,'spiel',-rest);uhr();return;} // nach der Ruhezeit von selbst weiter
+  metroFolgt(); $('#ub').classList.toggle('ruht',ruhe&&!!lauf&&rest>0&&!metro);
+  if(lauf&&ruhe&&!lauf.w&&!einz()&&rest<=5&&lauf.ziel>=10){lauf.w=1;if(rest>2)vorton();} // Vorwarnung
+  if(lauf&&ruhe&&rest<=0){if(rest>-3&&!metro)pling(1);start(n,id,'spiel',-rest);uhr();return;} // nach der Ruhezeit von selbst weiter
   if(lauf&&z&&r<=0&&!lauf.p){lauf.p=1;if(r>-3)pling(3);}
 }
 function vEintrag(){
@@ -374,7 +382,7 @@ const A={
   testan:async d=>{te.akt=d.k;te.cur=null;if(d.k==='toene')te.toene={};mikStand=mik?mikStand:'aus';await mikAn();if(mikStand!=='an')te.akt=null;if(sicht==='test')mal();}, teststopp:testStopp,
   testsp:()=>{const a=testAbw(te.toene)!==null;if(!te.lang&&!a&&!te.hoch){sm('Es gibt noch nichts zu speichern.');return;}S.tests=S.tests.filter(x=>x.d!==heute());S.tests.push({d:heute(),hz:S.hz,...(te.lang&&{lang:te.lang}),...(a&&{toene:te.toene}),...(te.hoch&&{hoch:te.hoch})});S.testAb=null;sp();zeig('verlauf');},
   tausch:d=>vorziehen(+d.x), wahl:d=>{const n=+d.n;if(n===naechster()){zeig('heute');return;}frage(`Tag ${n} als Nächstes?`,`Tag ${n} rückt vor Tag ${naechster()}. Es fällt nichts weg.`,'Vorziehen',()=>vorziehen(n));},
-  ss:()=>{const {n,id}=offen;if(!lauf){start(n,id,halt?.art||'spiel',halt?.vor,halt?.ziel);mikAn();}else if(lauf.art==='spiel'){const d=phase();stimmMerk();rekAus();start(n,id,'ruhe',0,d);}else start(n,id,'spiel');uhr();},
+  ss:()=>{const {n,id}=offen;if(!lauf){const a=halt?.art||'spiel';start(n,id,a,halt?.vor,halt?.ziel,a==='spiel'?einz():0);mikAn();}else if(lauf.seit>Date.now()||lauf.art==='ruhe'&&metro){}else if(lauf.art==='spiel'){const d=phase();stimmMerk();rekAus();start(n,id,'ruhe',0,Math.max(d,einz()));}else start(n,id,'spiel',0,0,einz());uhr();},
   fertig:()=>{const {n,id}=offen;stopp();const g=L(n);if(!g.ok.includes(id))g.ok.push(id);const l=ue(n),i=l.findIndex(u=>u.id===id),x=l.slice(i+1).concat(l.slice(0,i)).find(u=>!g.ok.includes(u.id));if(typeof n==='string'){g.ende=1;sp();zeig('heute');return;}sp();x?auf(n,x.id):zeig('eintrag',{n});},
   geh:d=>{const {n,id}=offen,l=ue(n);auf(n,l[l.findIndex(u=>u.id===id)+ +d.d].id);},
   tm:d=>{const e=$('#tp'),v=parseInt(e.value)||vorgabe();e.value=Math.max(20,Math.min(300,v+ +d.d));tempo();},
