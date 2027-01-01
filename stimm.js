@@ -5,7 +5,8 @@ const STIMM={
   von:438, bis:444, normal:442, // Stimmton in Hz
   halten:.5,                   // Sekunden, ab denen ein Ton zaehlt
   tief:160, hoch:2100,         // Hz klingend. Unter 160 (notiert F# unter dem System) = Pedaltoene, zaehlen nicht
-  ruhe:.7, traege:.3, bleibt:.9, // Anzeige: Mittel ueber so viele Sekunden, Traegheit des Zeigers, Nachleuchten nach dem Ton
+  bleibt:.9,                   // Nachleuchten nach dem Ton in Sekunden
+  ruhig:.6, flink:.12, tot:3,  // Zeiger (1-Euro-Filter): kleiner = ruhiger bei gehaltenem Ton | groesser = schneller bei Korrektur | Cent Abstand, die noch als ruhig gelten
   leise:.004,                  // Mindestpegel
   eins:5600,                   // hoeherer Klick auf der Eins des Einzaehlers
   klick:4000, filter:2300,     // Der Metronomklick liegt bei 4000 Hz, der Tiefpass vor der Messung schneidet ihn weg
@@ -53,15 +54,16 @@ class Stimmung{
 /** Beruhigt nur die Anzeige, nicht die Wertung. mess(t, cent|null, note) -> {cent,note,farbe 0-2} oder null */
 class Anzeige{
   constructor(){this.weg();}
-  weg(){this.z=null;this.neu=null;this.alt=[];}
+  weg(){this.z=null;this.neu=null;this.alt=[];this.tempo=0;}
   mess(t,cent,note){
     if(cent===null){ this.neu=null; if(this.z&&t-this.z.t>STIMM.bleibt) this.weg(); return this.z; }
     if(!this.z||note!==this.z.note){ // neuer Ton: erst zeigen, wenn er kurz steht, der Anstoss zaehlt nicht mit
       if(this.neu?.note!==note) this.neu={note,seit:t,w:[]}; this.neu.w.push({t,c:cent});
       if(t-this.neu.seit<.2){ if(this.z&&t-this.z.t>STIMM.bleibt) this.z=null; return this.z; }
-      this.alt=this.neu.w.slice(2); const c=this.mitte(); this.z={note,cent:c,t,farbe:this.stufe(c),wechsel:t}; this.neu=null; return this.z; }
-    this.neu=null; const z=this.z; this.alt.push({t,c:cent}); while(this.alt[0].t<t-STIMM.ruhe) this.alt.shift();
-    z.cent+=(this.mitte()-z.cent)*(1-Math.exp(-Math.min(t-z.t,.2)/STIMM.traege)); z.t=t;
+      this.alt=this.neu.w.slice(2); const c=this.mitte(); this.alt=[]; this.tempo=0; this.z={note,cent:c,t,farbe:this.stufe(c),wechsel:t}; this.neu=null; return this.z; }
+    this.neu=null; const z=this.z; this.alt.push({t,c:cent}); if(this.alt.length>3) this.alt.shift();
+    const m=this.alt.map(x=>x.c).sort((p,q)=>p-q)[this.alt.length>>1], dt=Math.max(.01,Math.min(t-z.t,.2)), teil=f=>1/(1+1/(2*Math.PI*f*dt)), weg=m-z.cent; // Median gegen einzelne Ausreisser
+    this.tempo+=(weg-this.tempo)*teil(2); z.cent+=weg*teil(STIMM.ruhig+STIMM.flink*Math.max(0,Math.abs(this.tempo)-STIMM.tot)); z.t=t; // je weiter weg, desto schneller
     const f=this.stufe(z.cent); // Farbe erst wechseln, wenn die Grenze klar ueberschritten ist
     if(f!==z.farbe&&t-z.wechsel>.4&&this.stufe(Math.max(0,Math.abs(z.cent)+(f>z.farbe?-1:1)))===f){z.farbe=f;z.wechsel=t;}
     return z;
